@@ -3,10 +3,13 @@ const path = require('path');
 const mysql = require('mysql2/promise');
 const initSqlJs = require('sql.js');
 
-const SQLITE_PATH = path.join(__dirname, 'agriqueue.db');
+const SQLITE_PATH =
+  process.env.SQLITE_PATH ||
+  (process.env.VERCEL ? '/tmp/agriqueue.db' : path.join(__dirname, 'agriqueue.db'));
 
 let pool = null;
 let sqliteDb = null;
+let initPromise = null;
 
 const DEFAULT_SEEDS = [
   ['Golden Wheat Seeds', 'Kisan Gold', 1200, 1400, 4.9, '4.2K', 50, 'https://placehold.co/300x200/2D6A4F/FFF?text=Golden+Wheat+Seeds', 'High-yield drought-resistant wheat variant perfect for dry regions.', '100% Organic', JSON.stringify(['Drought Resistant', 'High Yield', 'Fast Growth'])],
@@ -31,12 +34,17 @@ const DEFAULT_SEEDS = [
 
 function saveSqlite() {
   if (!sqliteDb) return;
-  const data = sqliteDb.export();
-  fs.writeFileSync(SQLITE_PATH, Buffer.from(data));
+  try {
+    const data = sqliteDb.export();
+    fs.writeFileSync(SQLITE_PATH, Buffer.from(data));
+  } catch (err) {
+    console.warn(`Could not persist SQLite file at ${SQLITE_PATH}: ${err.message}`);
+  }
 }
 
 async function initSqlite() {
-  const SQL = await initSqlJs();
+  const wasmPath = require.resolve('sql.js/dist/sql-wasm.wasm');
+  const SQL = await initSqlJs({ locateFile: () => wasmPath });
   if (fs.existsSync(SQLITE_PATH)) {
     sqliteDb = new SQL.Database(fs.readFileSync(SQLITE_PATH));
   } else {
@@ -250,6 +258,22 @@ async function initSqlite() {
       stmt.run(s);
     }
     stmt.free();
+  }
+
+  const farmerCountRes = sqliteDb.exec('SELECT COUNT(*) as count FROM farmers');
+  const farmerCount = farmerCountRes[0]?.values[0]?.[0] || 0;
+  if (farmerCount === 0) {
+    const { seed } = require('./seed');
+    await seed({
+      reset: false,
+      skipConnect: true,
+      runFn: async (sql, params = []) => {
+        sqliteDb.run(sql, normalizeParams(params));
+        const lastRes = sqliteDb.exec('SELECT last_insert_rowid() as id, changes() as changes');
+        const row = lastRes[0]?.values[0] || [0, 0];
+        return { lastInsertRowid: row[0], changes: row[1] };
+      }
+    });
   }
 
   saveSqlite();
@@ -526,7 +550,7 @@ async function initMysql() {
 }
 
 async function initDb() {
-  if (process.env.USE_SQLITE === 'true') {
+  if (process.env.USE_SQLITE === 'true' || process.env.VERCEL && !process.env.DB_HOST) {
     return await initSqlite();
   }
   try {
@@ -541,7 +565,13 @@ async function initDb() {
 async function getDb() {
   if (pool) return pool;
   if (sqliteDb) return sqliteDb;
-  return await initDb();
+  if (!initPromise) {
+    initPromise = initDb().catch(err => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  return await initPromise;
 }
 
 async function prepareGet(sql, params = []) {

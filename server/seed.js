@@ -1,16 +1,23 @@
-const { getDb, prepareRun, prepareAll } = require('./db');
+const db = require('./db');
 const bcrypt = require('bcryptjs');
 
-async function seed() {
+async function seed(options = {}) {
+  const { reset = true, skipConnect = false, runFn = db.prepareRun } = options;
   console.log('🌾 Seeding AgriQueue database...\n');
 
-  await getDb();
+  if (!skipConnect) {
+    await db.getDb();
+  }
 
-  // Clear existing data
-  await prepareRun('SET FOREIGN_KEY_CHECKS = 0;');
-  const tables = ['audit_logs', 'notifications', 'tokens', 'bookings', 'market_prices', 'schemes', 'procurement_centers', 'farmers'];
-  for (const t of tables) { try { await prepareRun(`TRUNCATE TABLE ${t}`); } catch(e) {} }
-  await prepareRun('SET FOREIGN_KEY_CHECKS = 1;');
+  const prepareRun = runFn;
+
+  if (reset) {
+    // Clear existing data
+    await prepareRun('SET FOREIGN_KEY_CHECKS = 0;');
+    const tables = ['audit_logs', 'notifications', 'tokens', 'bookings', 'market_prices', 'schemes', 'procurement_centers', 'farmers'];
+    for (const t of tables) { try { await prepareRun(`TRUNCATE TABLE ${t}`); } catch(e) {} }
+    await prepareRun('SET FOREIGN_KEY_CHECKS = 1;');
+  }
 
   const today = new Date().toISOString().split('T')[0];
   const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
@@ -305,4 +312,8 @@ async function seed() {
   console.log('Demo login: Mobile: 9876543210, OTP: 123456\n');
 }
 
-seed().catch(err => { console.error('Seed error:', err); process.exit(1); });
+if (require.main === module) {
+  seed().catch(err => { console.error('Seed error:', err); process.exit(1); });
+}
+
+module.exports = { seed };
