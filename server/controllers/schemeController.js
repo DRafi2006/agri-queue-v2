@@ -1,0 +1,467 @@
+const { prepareAll, prepareGet } = require('../db');
+const { generateChatCompletion } = require('../services/aiService');
+
+// Official verified 11 schemes dataset for instant serving or database fallback
+const OFFICIAL_SCHEMES = [
+  {
+    id: 1,
+    title: 'PM-KISAN (Pradhan Mantri Kisan Samman Nidhi)',
+    title_hi: 'पीएम-किसान (प्रधानमंत्री किसान सम्मान निधि)',
+    title_te: 'పీఎం-కిసాన్ (ప్రధాన మంత్రి కిసాన్ సమ్మాన్ నిధి)',
+    category: 'cash',
+    category_label: 'Direct Cash Support',
+    benefit_badge: '₹6,000 / Year',
+    benefit_badge_hi: '₹6,000 / वर्ष',
+    benefit_badge_te: '₹6,000 / సం.',
+    description: 'Direct income support of ₹6,000 per year transferred directly to bank accounts in 3 equal installments of ₹2,000 each.',
+    description_hi: 'सभी भूमिधारक किसान परिवारों को 3 समान किस्तों में प्रति वर्ष ₹6,000 की प्रत्यक्ष आय सहायता उनके बैंक खातों में दी जाती है।',
+    description_te: 'అన్ని భూమి కలిగిన రైతు కుటుంబాలకు సంవత్సరానికి ₹6,000 చొప్పున 3 విడతల్లో నేరుగా బ్యాంక్ ఖాతాల్లో జమ చేయబడుతుంది.',
+    eligibility: 'All land-holding farmer families with cultivable land in their names.',
+    eligibility_hi: 'कृषि योग्य भूमि वाले सभी भूमिधारक किसान परिवार जिनके नाम पर भूमि दर्ज है।',
+    eligibility_te: 'తమ పేరుపై సాగు భూమి నమోదై ఉన్న అన్ని రైతు కుటుంబాలు.',
+    required_documents: ['Aadhaar Card', 'Pattadar Passbook / Land Records', 'Aadhaar-linked Bank Account', 'Mobile Number'],
+    link: 'https://pmkisan.gov.in',
+    icon: '💰'
+  },
+  {
+    id: 2,
+    title: 'PM Fasal Bima Yojana (PMFBY)',
+    title_hi: 'प्रधानमंत्री फसल बीमा योजना (PMFBY)',
+    title_te: 'ప్రధానమంత్రి ఫసల్ బీమా యోజన (PMFBY)',
+    category: 'insurance',
+    category_label: 'Crop Insurance',
+    benefit_badge: '1.5% - 2% Premium Coverage',
+    benefit_badge_hi: '1.5% - 2% न्यूनतम प्रीमियम',
+    benefit_badge_te: '1.5% - 2% అతి తక్కువ ప్రీమియం',
+    description: 'Comprehensive crop insurance covering natural calamities, pests, drought, and post-harvest unseasonal rain losses at nominal farmer premium.',
+    description_hi: 'प्राकृतिक आपदाओं, सूखा, बाढ़, कीटों और बेमौसम बारिश से हुए फसल नुकसान की व्यापक बीमा सुरक्षा बेहद कम प्रीमियम पर।',
+    description_te: 'ప్రకృతి వైపరీత్యాలు, కరువు, తెగుళ్లు మరియు అకాల వర్షాల వల్ల పంట నష్టానికి తక్కువ ప్రీమియంతో సమగ్ర పంట బీమా కవరేజ్.',
+    eligibility: 'All farmers growing notified food crops, oilseeds, and commercial/horticultural crops in notified areas.',
+    eligibility_hi: 'अधिसूचित क्षेत्रों में अधिसूचित फसलें, तिलहन और बागवानी फसलें उगाने वाले सभी किसान।',
+    eligibility_te: 'నోటిఫై చేసిన ప్రాంతాల్లో నోటిఫైడ్ పంటలు, నూనెగింజలు, వాణిజ్య పంటలు పండించే రైతులందరూ అర్హులు.',
+    required_documents: ['Aadhaar Card', 'Land Sowing Certificate', 'Bank Passbook Copy', 'Land Records (Pahani/ROR)'],
+    link: 'https://pmfby.gov.in',
+    icon: '🛡️'
+  },
+  {
+    id: 3,
+    title: 'Kisan Credit Card (KCC)',
+    title_hi: 'किसान क्रेडिट कार्ड (KCC)',
+    title_te: 'కిసాన్ క్రెడిట్ కార్డ్ (KCC)',
+    category: 'loans',
+    category_label: 'Subsidized Credit',
+    benefit_badge: 'Up to ₹3 Lakh @ 4% Interest',
+    benefit_badge_hi: '₹3 लाख तक ऋण @ 4% ब्याज',
+    benefit_badge_te: '₹3 లక్షల వరకు రుణం @ 4% వడ్డీ',
+    description: 'Concessional crop loans and working capital for seeds, fertilizers, and equipment with 3% prompt repayment incentive lowering interest to 4%.',
+    description_hi: 'बीज, खाद और कृषि खर्चों के लिए रियायती ब्याज दर पर ऋण। समय पर पुनर्भुगतान करने पर मात्र 4% प्रभावी ब्याज दर।',
+    description_te: 'విత్తనాలు, ఎరువులు మరియు వ్యవసాయ ఖర్చులకు రాయితీ రుణాలు. సకాలంలో చెల్లిస్తే కేవలం 4% వార్షిక వడ్డీ మాత్రమే.',
+    eligibility: 'Individual/joint owner-cultivators, tenant farmers, oral lessees, and Self Help Groups (SHGs).',
+    eligibility_hi: 'मालिक-किसान, बटाईदार, पट्टेदार और स्वयं सहायता समूह (SHG)।',
+    eligibility_te: 'సొంత భూమి సాగుదారులు, కౌలు రైతులు మరియు స్వయం సహాయక సంఘాలు (SHG).',
+    required_documents: ['Land Records / Cultivation Proof', 'Aadhaar Card', 'PAN Card / Voter ID', 'Passport Size Photos'],
+    link: 'https://www.pmkisan.gov.in/KCC',
+    icon: '💳'
+  },
+  {
+    id: 4,
+    title: 'PM Krishi Sinchayee Yojana (Per Drop More Crop)',
+    title_hi: 'पीएम कृषि सिंचाई योजना (प्रति बूंद अधिक फसल)',
+    title_te: 'పీఎం కృషి సించాయి యోజన (మైక్రో ఇరిగేషన్)',
+    category: 'equipment',
+    category_label: 'Micro Irrigation Subsidy',
+    benefit_badge: 'Up to 55% Subsidy on Drip/Sprinkler',
+    benefit_badge_hi: 'ड्रिप/स्प्रिंकलर पर 55% तक सब्सिडी',
+    benefit_badge_te: 'డ్రిప్/స్ప్రింక్లర్లపై 55% వరకు సబ్సిడీ',
+    description: 'Financial assistance for installing micro-irrigation systems (Drip and Sprinkler) saving 40-50% water while boosting crop yields.',
+    description_hi: 'ड्रिप और स्प्रिंकलर सिंचाई प्रणालियों की स्थापना पर सब्सिडी जिससे 40-50% पानी की बचत और उपज में वृद्धि होती है।',
+    description_te: 'డ్రిప్ మరియు స్ప్రింక్లర్ సూక్ష్మ సేద్య పరికరాల ఏర్పాటుపై భారీ రాయితీ, తద్వారా నీటి ఆదా మరియు అధిక దిగుబడి.',
+    eligibility: 'All land-owning farmers and leaseholders with assured water source.',
+    eligibility_hi: 'सुनिश्चित जल स्रोत वाले सभी भूमिधारक किसान और पट्टेदार।',
+    eligibility_te: 'నీటి వనరు అందుబాటులో ఉన్న అన్ని భూయజమానులు మరియు కౌలు రైతులు.',
+    required_documents: ['Land Ownership Document (Passbook)', 'Water Source Verification', 'Aadhaar Card', 'Bank Passbook', 'Quotation from Authorized Dealer'],
+    link: 'https://pmksy.gov.in',
+    icon: '💧'
+  },
+  {
+    id: 5,
+    title: 'SMAM (Tractor & Farm Machinery Subsidy)',
+    title_hi: 'कृषि यंत्रीकरण उप-मिशन (SMAM)',
+    title_te: 'వ్యవసాయ యాంత్రీకరణ సబ్-మిషన్ (SMAM)',
+    category: 'equipment',
+    category_label: 'Machinery Subsidy',
+    benefit_badge: '40% to 50% Machinery Subsidy',
+    benefit_badge_hi: 'कृषि यंत्रों पर 40% से 50% छूट',
+    benefit_badge_te: 'యంత్రాలపై 40% నుండి 50% రాయితీ',
+    description: 'Subsidies for buying modern agricultural equipment including tractors, power tillers, rotavators, drone sprayers, and seed drills.',
+    description_hi: 'ट्रैक्टर, रोटावेटर, पावर टिलर, ड्रोन स्प्रेयर और आधुनिक कृषि यंत्रों की खरीद पर 40% से 50% तक की वित्तीय सहायता।',
+    description_te: 'ట్రాక్టర్లు, పవర్ టిల్లర్లు, రోటవేటర్లు మరియు డ్రోన్ స్ప్రేయర్ల కొనుగోలుపై 40% నుండి 50% వరకు రాయితీ.',
+    eligibility: 'Small, marginal, SC/ST, and women farmers receive priority and higher subsidy slab.',
+    eligibility_hi: 'छोटे, सीमांत, महिला एवं SC/ST किसानों को प्राथमिकता व अधिकतम अनुदान।',
+    eligibility_te: 'చిన్న, సన్నకారు, మహిళా మరియు ఎస్సీ/ఎస్టీ రైతులకు ప్రాధాన్యత మరియు గరిష్ట రాయితీ.',
+    required_documents: ['Aadhaar Card', 'Land Record (Pahani)', 'Bank Passbook', 'Caste Certificate (if applicable)', 'Machinery Quotation'],
+    link: 'https://agrimachinery.nic.in',
+    icon: '🚜'
+  },
+  {
+    id: 6,
+    title: 'PM-KUSUM (Solar Agriculture Pump Scheme)',
+    title_hi: 'पीएम-कुसुम (सौर कृषि पंप योजना)',
+    title_te: 'పీఎం-కుసుమ్ (సౌర వ్యవసాయ పంపు పథకం)',
+    category: 'equipment',
+    category_label: 'Solar Energy',
+    benefit_badge: 'Up to 60% Solar Pump Subsidy',
+    benefit_badge_hi: 'सोलर पंप पर 60% तक सब्सिडी',
+    benefit_badge_te: 'సోలార్ పంపులపై 60% వరకు రాయితీ',
+    description: '60% government subsidy (Central + State) to install standalone 3HP to 10HP solar agricultural water pumps for day-time uninterrupted irrigation.',
+    description_hi: 'दिन में निर्बाध सिंचाई के लिए 3HP से 10HP स्टैंडअलोन सोलर पंप लगाने हेतु केंद्र व राज्य सरकार द्वारा 60% तक सब्सिडी।',
+    description_te: 'పగటిపూట నిరంతరాయ సాగునీటి కోసం 3HP నుండి 10HP సోలార్ వ్యవసాయ పంపుల ఏర్పాటుకు 60% వరకు సబ్సిడీ.',
+    eligibility: 'Farmers without grid electricity or wishing to solarize existing diesel/electric agriculture pumps.',
+    eligibility_hi: 'डीजल पंप वाले या गैर-विद्युतीकृत क्षेत्रों के किसान।',
+    eligibility_te: 'గ్రిడ్ విద్యుత్ లేని ప్రాంతాల రైతులు మరియు డీజిల్ పంపులను మార్చాలనుకునే వారు.',
+    required_documents: ['Aadhaar Card', 'Land Ownership Proof', 'Bank Passbook Copy', 'Electricity Bill / No Connection Certificate'],
+    link: 'https://pmkusum.mnre.gov.in',
+    icon: '☀️'
+  },
+  {
+    id: 7,
+    title: 'Paramparagat Krishi Vikas Yojana (PKVY Organic)',
+    title_hi: 'परंपरागत कृषि विकास योजना (PKVY)',
+    title_te: 'పరంపరాగత్ కృషి వికాస్ యోజన (సేంద్రీయ వ్యవసాయం)',
+    category: 'equipment',
+    category_label: 'Organic Farming',
+    benefit_badge: '₹50,000 / Hectare Assistance',
+    benefit_badge_hi: '₹50,000 / हेक्टेयर सहायता',
+    benefit_badge_te: '₹50,000 / హెక్టారుకు సహాయం',
+    description: '₹50,000/ha financial support over 3 years for cluster organic farming, organic inputs, PGS-India certification, and value addition marketing.',
+    description_hi: 'जैविक खेती अपनाने, प्राकृतिक खाद निर्माण, PGS प्रमाणीकरण और फसल विपणन के लिए 3 वर्षों में ₹50,000 प्रति हेक्टेयर की सहायता।',
+    description_te: 'సేంద్రీయ సాగు, జీవామృతం తయారీ, PGS సర్టిఫికేషన్ మరియు మార్కెటింగ్ కోసం 3 సంవత్సరాలలో హెక్టారుకు ₹50,000 ఆర్థిక సహాయం.',
+    eligibility: 'Farmer groups formed into clusters of 20 or more farmers covering minimum 50 acres/20 hectares.',
+    eligibility_hi: 'कम से कम 20 किसानों का समूह (क्लस्टर) जो जैविक खेती करने के इच्छुक हों।',
+    eligibility_te: 'కనీసం 20 మంది రైతుల గ్రూపులు (క్లస్టర్లు) సేంద్రీయ వ్యవసాయం చేయడానికి సిద్ధంగా ఉన్నవారు.',
+    required_documents: ['Farmer Cluster Registration', 'Aadhaar Card of Members', 'Land Documents', 'Group Bank Account'],
+    link: 'https://pgsindia-ncof.gov.in',
+    icon: '🌿'
+  },
+  {
+    id: 8,
+    title: 'Agriculture Infrastructure Fund (AIF)',
+    title_hi: 'कृषि अवसंरचना कोष (AIF)',
+    title_te: 'వ్యవసాయ మౌలిక సదుపాయాల నిధి (AIF)',
+    category: 'loans',
+    category_label: 'Infrastructure Loan',
+    benefit_badge: 'Loans up to ₹2 Cr with 3% Subvention',
+    benefit_badge_hi: '₹2 करोड़ तक ऋण + 3% ब्याज छूट',
+    benefit_badge_te: '₹2 కోట్ల వరకు రుణం + 3% వడ్డీ రాయితీ',
+    description: 'Medium-long term debt financing for post-harvest management infrastructure like cold storages, warehouses, sorting/grading units, and drying yards.',
+    description_hi: 'कोल्ड स्टोरेज, वेयरहाउस, सॉर्टिंग-ग्रेडिंग यूनिट और प्राथमिक प्रसंस्करण केंद्र स्थापित करने हेतु 3% ब्याज छूट के साथ ₹2 करोड़ तक का ऋण।',
+    description_te: 'కోల్డ్ స్టోరేజ్, గిడ్డంగులు, గ్రేడింగ్ యూనిట్లు మరియు ప్రాసెసింగ్ యూనిట్ల నిర్మాణానికి 3% వడ్డీ రాయితీతో ₹2 కోట్ల వరకు దీర్ఘకాలిక రుణాలు.',
+    eligibility: 'Farmers, Agri-entrepreneurs, FPOs, Cooperatives, and Startups.',
+    eligibility_hi: 'किसान, एफपीओ (FPO), प्राथमिक कृषि सहकारी समितियां और कृषि उद्यमी।',
+    eligibility_te: 'రైతులు, FPOలు, ప్రాథమిక వ్యవసాయ సహకార సంఘాలు మరియు అగ్రి-స్టార్టప్‌లు.',
+    required_documents: ['Detailed Project Report (DPR)', 'Land Lease/Ownership Deed', 'KYC Documents', 'Bank Loan Application'],
+    link: 'https://agriinfra.dac.gov.in',
+    icon: '🏭'
+  },
+  {
+    id: 9,
+    title: 'Rythu Bharosa / Rythu Bandhu',
+    title_hi: 'रायतु भरोसा / रायतु बंधु',
+    title_te: 'రైతు భరోసా / రైతు బంధు',
+    category: 'cash',
+    category_label: 'State Direct Input Support',
+    benefit_badge: '₹10,000 - ₹13,500 / Acre / Year',
+    benefit_badge_hi: '₹10,000 - ₹13,500 / एकड़ / वर्ष',
+    benefit_badge_te: '₹10,000 - ₹13,500 / ఎకరానికి / సం.',
+    description: 'Seasonal input investment assistance provided twice a year (Kharif & Rabi) to meet initial crop investment like seeds, fertilizers, and labor.',
+    description_hi: 'खरीफ और रबी सीजन में बीज, खाद और कीटनाशकों की खरीद में सहायता हेतु प्रति एकड़ वार्षिक वित्तीय अनुदान।',
+    description_te: 'ఖరీఫ్ మరియు రబీ సీజన్లలో విత్తనాలు, ఎరువులు మరియు వ్యవసాయ పెట్టుబడి సహాయం కోసం ఎకరానికి వార్షిక ఆర్థిక సాయం.',
+    eligibility: 'All registered land-owning farmers and eligible tenant farmers in respective state registers.',
+    eligibility_hi: 'संबंधित राज्य के राजस्व रिकॉर्ड में पंजीकृत भूमिधारक किसान।',
+    eligibility_te: 'రాష్ట్ర రెవెన్యూ రికార్డుల్లో పట్టాదారు పాస్‌బుక్ ఉన్న రైతులు మరియు అర్హులైన కౌలుదారులు.',
+    required_documents: ['Pattadar Passbook', 'Aadhaar Card', 'Bank Passbook with IFSC', 'Mobile Number'],
+    link: 'https://treasury.telangana.gov.in/rythu-bandhu',
+    icon: '🌾'
+  },
+  {
+    id: 10,
+    title: 'e-NAM (National Agriculture Market)',
+    title_hi: 'ई-नाम (राष्ट्रीय कृषि बाजार)',
+    title_te: 'ఈ-నామ్ (జాతీయ వ్యవసాయ మార్కెట్)',
+    category: 'cash',
+    category_label: 'Electronic Mandi Platform',
+    benefit_badge: 'Direct Digital Bidding & 0% Fee',
+    benefit_badge_hi: 'पारदर्शी डिजिटल बोली व सीधा भुगतान',
+    benefit_badge_te: 'పారదర్శక డిజిటల్ బిడ్డింగ్ & డైరెక్ట్ పేమెంట్',
+    description: 'Pan-India electronic trading network connecting 1,300+ APMC mandis allowing farmers to get transparent price discovery and sell to highest bidders nationwide.',
+    description_hi: '1,300+ मंडियों का एकीकृत डिजिटल नेटवर्क, जहां किसान अपनी उपज की देशव्यापी ऑनलाइन नीलामी कराकर अधिकतम मूल्य प्राप्त कर सकते हैं।',
+    description_te: 'దేశవ్యాప్తంగా 1,300+ APMC మార్కెట్‌లను అనుసంధానించే డిజిటల్ ప్లాట్‌ఫారమ్, రైతులు నేరుగా దేశంలోనే అత్యధిక ధరకు పంటను అమ్ముకోవచ్చు.',
+    eligibility: 'All farmers bringing quality-assessed crop produce to linked APMC market yards.',
+    eligibility_hi: 'e-NAM से जुड़ी मंडियों में उपज लाने वाले सभी पंजीकृत किसान।',
+    eligibility_te: 'e-NAM అనుసంధానిత మార్కెట్లలో పంటను తీసుకువచ్చే నమోదిత రైతులందరూ.',
+    required_documents: ['Aadhaar Card', 'Bank Account Details', 'Mandi Entry Lot Number', 'Mobile Number'],
+    link: 'https://enam.gov.in',
+    icon: '🌐'
+  },
+  {
+    id: 11,
+    title: 'Soil Health Card (SHC) Scheme',
+    title_hi: 'मृदा स्वास्थ्य कार्ड (SHC) योजना',
+    title_te: 'నేల ఆరోగ్య కార్డ్ పథకం (SHC)',
+    category: 'equipment',
+    category_label: 'Soil Testing & Advisory',
+    benefit_badge: 'Free Soil Testing (12 Parameters)',
+    benefit_badge_hi: 'निःशुल्क 12 पैरामीटर मृदा परीक्षण',
+    benefit_badge_te: 'ఉచిత 12 పారామీటర్ల నేల పరీక్ష',
+    description: 'Periodic testing of soil samples across 12 crucial parameters (NPK, micronutrients, pH, EC) with customized fertilizer and crop advisory to reduce input cost.',
+    description_hi: '12 प्रमुख पोषक तत्वों और पीएच स्तर की निःशुल्क जांच तथा संतुलित उर्वरक उपयोग की वैज्ञानिक सिफारिश ताकि लागत घटे और पैदावार बढ़े।',
+    description_te: '12 పోషక విలువలపై ఉచిత నేల పరీక్ష మరియు ఎరువుల సమతుల్య వినియోగం కోసం తగిన శాస్త్రీయ సిఫారసులు.',
+    eligibility: 'Every farm land holding across all states and union territories.',
+    eligibility_hi: 'देश भर के सभी किसान अपनी कृषि भूमि के नमूने जांच करवा सकते हैं।',
+    eligibility_te: 'దేశవ్యాప్తంగా వ్యవసాయ భూమి ఉన్న రైతులందరూ తమ భూమి నేల పరీక్ష చేయించుకోవచ్చు.',
+    required_documents: ['Soil Sample from Field', 'Land Survey Number / Passbook', 'Aadhaar Card', 'Farmer Contact Number'],
+    link: 'https://soilhealth.dac.gov.in',
+    icon: '🧪'
+  },
+  {
+    id: 12,
+    title: 'PM-PRANAM (Alternative Fertilizer Promotion Scheme)',
+    title_hi: 'पीएम-प्रणाम (वैकल्पिक उर्वरक प्रोत्साहन योजना)',
+    title_te: 'పీఎం-ప్రణామ్ (ప్రత్యామ్నాయ ఎరువుల ప్రోత్సాహక పథకం)',
+    category: 'equipment',
+    category_label: 'Soil Health & Bio-Fertilizers',
+    benefit_badge: 'Subsidies for Organic Bio-Fertilizers',
+    benefit_badge_hi: 'जैविक जैव-उर्वरकों पर विशेष सब्सिडी',
+    benefit_badge_te: 'సేంద్రీయ జీవ ఎరువులపై ప్రత్యేక రాయితీ',
+    description: 'Promotes alternative fertilizers and balanced use of chemical fertilizers. States receive 50% of subsidy savings as grants for organic farming assets.',
+    description_hi: 'वैकल्पिक उर्वरकों और रासायनिक उर्वरकों के संतुलित उपयोग को बढ़ावा देना। राज्यों को उर्वरक सब्सिडी बचत का 50% सहायता अनुदान मिलेगा।',
+    description_te: 'ప్రత్యామ్నాయ మరియు సేంద్రీయ ఎరువుల వినియోగాన్ని ప్రోత్సహించడం. రాష్ట్రాలకు రసాయన ఎరువుల సబ్సిడీ ఆదాలో 50% నిధులు మంజూరు చేయబడతాయి.',
+    eligibility: 'All farmers practicing organic/natural farming or integrating bio-fertilizers.',
+    eligibility_hi: 'जैविक या प्राकृतिक खेती करने वाले तथा जैव-उर्वरकों का उपयोग करने वाले सभी किसान।',
+    eligibility_te: 'సేంద్రీయ లేదా సహజ సిద్ధమైన వ్యవసాయం మరియు జీవ ఎరువులను వాడే రైతులందరూ అర్హులు.',
+    required_documents: ['Soil Testing Report', 'Farmer Group/Individual Identity Card', 'Aadhaar Card', 'Land Records'],
+    link: 'https://www.india.gov.in',
+    icon: '🌱'
+  },
+  {
+    id: 13,
+    title: 'PM-Kisan Maandhan Yojana (PM-KMY)',
+    title_hi: 'पीएम किसान मानधन योजना (PM-KMY)',
+    title_te: 'పీఎం కిసాన్ మాన్‌ధన్ యోజన (PM-KMY)',
+    category: 'cash',
+    category_label: 'Old Age Pension',
+    benefit_badge: '₹3,000 / Month Pension',
+    benefit_badge_hi: '₹3,000 / माह पेंशन',
+    benefit_badge_te: '₹3,000 / నెలవారీ పెన్షన్',
+    description: 'A voluntary and contributory pension scheme for small and marginal farmers to ensure social security in old age (post-60).',
+    description_hi: 'लघु और सीमांत किसानों के लिए बुढ़ापे (60 वर्ष के बाद) में सामाजिक सुरक्षा सुनिश्चित करने हेतु प्रति माह ₹3,000 की सुनिश्चित पेंशन योजना।',
+    description_te: 'చిన్న మరియు సన్నకారు రైతులకు 60 సంవత్సరాల వయస్సు దాటిన తర్వాత నెలకు ₹3,000 చొప్పున లభించే పింఛను పథకం.',
+    eligibility: 'Small and marginal farmers aged between 18 and 40 years with cultivable land up to 2 hectares.',
+    eligibility_hi: '18 से 40 वर्ष की आयु के लघु व सीमांत किसान जिनके पास 2 हेक्टेयर तक कृषि योग्य भूमि हो।',
+    eligibility_te: '18 నుండి 40 సంవత్సరాల వయస్సు మరియు గరిష్టంగా 2 హెక్టార్ల సాగు భూమి గల చిన్న, సన్నకారు రైతులు.',
+    required_documents: ['Aadhaar Card', 'Bank Savings Account Passbook', 'Khasra/Khatauni Land Record', 'Mobile Number'],
+    link: 'https://maandhan.in',
+    icon: '👴'
+  },
+  {
+    id: 14,
+    title: 'PM Matsya Sampada Yojana (PMMSY)',
+    title_hi: 'प्रधानमंत्री मत्स्य संपदा योजना (PMMSY)',
+    title_te: 'ప్రధాన మంత్రి మత్స్య సంపద యోజన (PMMSY)',
+    category: 'loans',
+    category_label: 'Fisheries & Aquaculture',
+    benefit_badge: 'Up to 60% Project Subsidy',
+    benefit_badge_hi: 'परियोजना लागत पर 60% तक सब्सिडी',
+    benefit_badge_te: 'ప్రాజెక్ట్ వ్యయంపై 60% వరకు రాయితీ',
+    description: 'Financial assistance for setting up fish ponds, purchasing fishing boats, cages, aerators, and establishing cold chains for marketing.',
+    description_hi: 'मछली पालन तालाबों के निर्माण, मछली पकड़ने वाली नौकाओं, पिंजरों, एरेटरों की खरीद और कोल्ड चेन स्थापित करने हेतु वित्तीय अनुदान।',
+    description_te: 'చేపల చెరువుల నిర్మాణం, పడవలు, ఏరేటర్ల కొనుగోలు మరియు మార్కెటింగ్ కోసం కోల్డ్ చైన్ల ఏర్పాటుకు ఆర్థిక సహాయం.',
+    eligibility: 'Fishers, fish farmers, fisheries cooperatives, Self Help Groups (SHGs), and joint liability groups.',
+    eligibility_hi: 'मछुआरे, मछली पालक, मत्स्य सहकारी समितियां, स्वयं सहायता समूह (SHG)।',
+    eligibility_te: 'మత్స్యకారులు, చేపల పెంపకందారులు, సహకార సంఘాలు మరియు స్వయం సహాయక బృందాలు (SHG).',
+    required_documents: ['Aadhaar Card', 'Land/Pond Details or Lease Agreement', 'Detailed Project Quotation', 'Bank Passbook'],
+    link: 'https://pmmsy.dof.gov.in',
+    icon: '🐟'
+  }
+];
+
+const schemeController = {
+  async getAll(req, res) {
+    try {
+      const schemes = await prepareAll('SELECT * FROM schemes WHERE is_active = 1');
+      if (schemes && schemes.length > 0) {
+        const parsed = schemes.map(s => ({
+          ...s,
+          required_documents: typeof s.required_documents === 'string' ? JSON.parse(s.required_documents || '[]') : (s.required_documents || [])
+        }));
+        return res.json(parsed);
+      }
+      return res.json(OFFICIAL_SCHEMES);
+    } catch (e) {
+      console.warn('DB scheme fetch fallback to official schemes:', e.message);
+      return res.json(OFFICIAL_SCHEMES);
+    }
+  },
+
+  async chat(req, res) {
+    try {
+      const { message, history = [], schemeContext, userProfile, language = 'en' } = req.body;
+
+      console.log('[Scheme Chat] ── New message received ──');
+      console.log(`[Scheme Chat] User message: "${message}"`);
+      console.log(`[Scheme Chat] Language: ${language}, History length: ${(history || []).length}`);
+      console.log(`[Scheme Chat] Focused scheme: ${schemeContext?.title || 'None'}`);
+
+      if (!message || !message.trim()) {
+        return res.status(400).json({ error: 'Message cannot be empty.' });
+      }
+
+      // Build context knowledge base
+      const schemesInfo = OFFICIAL_SCHEMES.map(s => 
+        `- Scheme: ${s.title}\n  Category: ${s.category_label}\n  Benefit: ${s.benefit_badge}\n  Eligibility: ${s.eligibility}\n  Required Documents: ${s.required_documents.join(', ')}\n  Official Portal: ${s.link}`
+      ).join('\n\n');
+
+      const systemPrompt = `You are "Kisan Yojana Mitra" (किसान योजना मित्र / రైతు పథకాల మిత్రుడు), an expert, warm, and highly respectful agricultural advisor for Indian farmers on the AgriQueue platform.
+
+Your primary mission:
+1. Explain central and state Indian government schemes, subsidies, loans, crop insurance, solar pumps, and direct income transfers clearly.
+2. Give actionable, concise, step-by-step guidance (application procedure, documents, eligibility, helpline numbers, official portals).
+3. If the user query is in Hindi or Telugu or asks in a specific language (${language}), respond fluently and respectfully in that language (using Hindi Devanagari or Telugu script, or clean English if English is requested).
+4. Never make up government policies. Keep numbers and subsidy rates factual.
+5. Do NOT mention underlying AI model names or company infrastructure. You are simply "Kisan Yojana Mitra".
+
+Current Official Schemes Context:
+${schemesInfo}
+
+${schemeContext ? `Focused Selected Scheme Context:\nTitle: ${schemeContext.title}\nBenefit: ${schemeContext.benefit_badge || ''}\nEligibility: ${schemeContext.eligibility || ''}\nPortal: ${schemeContext.link || ''}` : ''}
+${userProfile ? `Farmer Profile Details:\nState: ${userProfile.state || 'India'}\nLand: ${userProfile.land_size || 'N/A'} acres\nCrops: ${userProfile.crops || 'N/A'}` : ''}
+
+Format your response nicely with bullet points where necessary for high readability. Keep the answer structured and encouraging for the farmer.`;
+
+      let replyText = null;
+      try {
+        const messages = [];
+        (history || []).slice(-6).forEach(h => {
+          messages.push({
+            role: h.sender === 'user' ? 'user' : 'assistant',
+            content: h.text
+          });
+        });
+        messages.push({ role: 'user', content: message });
+
+        console.log(`[Scheme Chat] Sending to AI service with ${messages.length} messages...`);
+
+        const result = await generateChatCompletion({
+          systemPrompt,
+          messages,
+          temperature: 0.5
+        });
+        replyText = result.text;
+
+        console.log(`[Scheme Chat] ✅ AI response received from ${result.provider} (${result.model})`);
+        console.log(`[Scheme Chat] Response length: ${replyText.length} chars`);
+        console.log(`[Scheme Chat] Response preview: "${replyText.substring(0, 150)}..."`);
+      } catch (aiErr) {
+        console.warn('[Scheme Chat] ❌ AI service failed:', aiErr.message);
+        console.warn('[Scheme Chat] Falling back to static rule-based response...');
+      }
+
+      if (replyText) {
+        return res.json({ reply: replyText, source: 'ai' });
+      }
+
+      // Intelligent rule-based fallback if API is unreachable
+      console.log('[Scheme Chat] ⚠️ Using STATIC FALLBACK response (AI was unavailable)');
+      const lower = message.toLowerCase();
+      let matchedScheme = OFFICIAL_SCHEMES.find(s => 
+        lower.includes(s.title.toLowerCase()) || 
+        (s.title_hi && lower.includes(s.title_hi)) || 
+        lower.includes(s.category)
+      ) || schemeContext || OFFICIAL_SCHEMES[0];
+
+      let fallbackReply = `**${matchedScheme.title}**\n\n` +
+        `• **Key Benefit:** ${matchedScheme.benefit_badge}\n` +
+        `• **Eligibility:** ${matchedScheme.eligibility}\n` +
+        `• **Required Documents:** ${matchedScheme.required_documents.join(', ')}\n` +
+        `• **Official Portal:** [${matchedScheme.link}](${matchedScheme.link})\n\n` +
+        `You can apply directly online through your local CSC (Common Service Center) or the official portal link above with your Aadhaar and Land Passbook.`;
+
+      if (language === 'hi') {
+        fallbackReply = `**${matchedScheme.title_hi || matchedScheme.title}**\n\n` +
+          `• **मुख्य लाभ:** ${matchedScheme.benefit_badge_hi || matchedScheme.benefit_badge}\n` +
+          `• **पात्रता:** ${matchedScheme.eligibility_hi || matchedScheme.eligibility}\n` +
+          `• **आवश्यक दस्तावेज:** ${matchedScheme.required_documents.join(', ')}\n` +
+          `• **आधिकारिक पोर्टल:** ${matchedScheme.link}\n\n` +
+          `आप अपने नजदीकी सीएससी (CSC) केंद्र या ऊपर दिए गए सरकारी पोर्टल पर आधार और खतौनी/पासबुक के साथ ऑनलाइन आवेदन कर सकते हैं।`;
+      } else if (language === 'te') {
+        fallbackReply = `**${matchedScheme.title_te || matchedScheme.title}**\n\n` +
+          `• **ప్రయోజనం:** ${matchedScheme.benefit_badge_te || matchedScheme.benefit_badge}\n` +
+          `• **అర్హత:** ${matchedScheme.eligibility_te || matchedScheme.eligibility}\n` +
+          `• **కావలసిన పత్రాలు:** ${matchedScheme.required_documents.join(', ')}\n` +
+          `• **అధికారిక వెబ్‌సైట్:** ${matchedScheme.link}\n\n` +
+          `మీరు మీ ఆధార్ కార్డు మరియు పట్టాదారు పాస్‌బుక్‌తో సమీపంలోని మీ-సేవ (CSC) కేంద్రం లేదా అధికారిక వెబ్‌సైట్ ద్వారా దరఖాస్తు చేసుకోవచ్చు.`;
+      }
+
+      return res.json({ reply: fallbackReply, source: 'fallback' });
+    } catch (error) {
+      console.error('[Scheme Chat] ❌ Unhandled error:', error);
+      res.status(500).json({ error: 'Failed to process scheme advice request.' });
+    }
+  },
+
+  async checkEligibility(req, res) {
+    try {
+      const { land_size = 0, state = 'All', crops = [] } = req.body;
+      const parsedLand = parseFloat(land_size) || 0;
+
+      const scored = OFFICIAL_SCHEMES.map(s => {
+        let score = 80;
+        let reasons = [];
+
+        if (s.title.includes('PM-KISAN')) {
+          if (parsedLand > 0) {
+            score = 98;
+            reasons.push('Eligible for ₹6,000/yr as land-holding farmer family.');
+          }
+        } else if (s.title.includes('KCC')) {
+          score = 95;
+          reasons.push('Concessional short term production credit available @ 4% interest.');
+        } else if (s.title.includes('KUSUM')) {
+          score = parsedLand >= 1 ? 92 : 75;
+          reasons.push('High subsidy for solar irrigation water pump.');
+        } else if (s.title.includes('Rythu')) {
+          if (state.toLowerCase().includes('telangana') || state.toLowerCase().includes('andhra')) {
+            score = 99;
+            reasons.push(`Direct seasonal input support of up to ₹13,500/acre in ${state}.`);
+          } else {
+            score = 50;
+            reasons.push('State specific scheme (Telangana / Andhra Pradesh).');
+          }
+        } else if (s.title.includes('PRANAM')) {
+          score = 85;
+          reasons.push('High subsidy for alternative organic bio-fertilizers and soil health restoration.');
+        } else if (s.title.includes('Maandhan') || s.title.includes('KMY')) {
+          score = 90;
+          reasons.push('Assured old-age monthly pension of ₹3,000 for small & marginal farmers.');
+        } else if (s.title.includes('Matsya') || s.title.includes('PMMSY')) {
+          score = 78;
+          reasons.push('Subsidized credit and technology support for fisheries and aquaculture development.');
+        }
+
+        return {
+          ...s,
+          matchScore: score,
+          matchReason: reasons.join(' ') || 'Standard national farmer eligibility applies.'
+        };
+      });
+
+      scored.sort((a, b) => b.matchScore - a.matchScore);
+      res.json({ eligibleSchemes: scored });
+    } catch (e) {
+      console.error('Eligibility check error:', e);
+      res.status(500).json({ error: 'Failed to calculate scheme eligibility.' });
+    }
+  }
+};
+
+module.exports = schemeController;
