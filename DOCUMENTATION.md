@@ -176,7 +176,7 @@ Base URL:
 | `POST` | `/api/doctor/analyze` | Public* | AI Crop Doctor analysis (Groq/Gemini) |
 | `POST` | `/api/ai-agent/chat` | Public* | Conversational AgriQueue AI assistant |
 
-*\*Endpoints currently open for rapid demo; add `authMiddleware` before restricting to signed-in users in production.*
+*\*Endpoints currently open for demo purposes; add `authMiddleware` before restricting to signed-in users in production.*
 
 ---
 

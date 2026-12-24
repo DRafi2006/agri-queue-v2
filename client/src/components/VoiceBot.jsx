@@ -63,7 +63,7 @@ export default function VoiceBot() {
     if (!text) return;
     const lowerText = text.toLowerCase();
     
-    // Extremely basic intent matching for the demo
+    // Basic intent matching for demo
     if (lowerText.includes('truck') || lowerText.includes('transport')) {
       navigate('/transport');
     } else if (lowerText.includes('book') || lowerText.includes('mandi') || lowerText.includes('slot')) {
