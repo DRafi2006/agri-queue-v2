@@ -1,6 +1,6 @@
 # AgriQueue — Project & Technical Documentation
 
-- **Earlier version, live:** https://agri-queue-ruby.vercel.app
+- **Live app:** https://agriqueue-india.vercel.app
 - **GitHub Repository:** https://github.com/DRafi2006/agri-queue-v2
 - **Installation Guide:** [INSTALLATION.md](INSTALLATION.md)
 
@@ -137,7 +137,7 @@ A vertical snap-scrolling short-video feed containing **157 verified reels**:
 
 Base URL:
 - **Local:** `http://localhost:5000/api`
-- **Production:** `https://agri-queue-ruby.vercel.app/api`
+- **Production:** `https://agriqueue-india.vercel.app/api`
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|

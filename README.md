@@ -4,7 +4,7 @@
 
 AgriQueue is a web app for Indian farmers and mandi staff. A farmer picks a nearby mandi, books a time and gets a digital token with a QR code. Mandi staff scan the token and move the queue, and the farmer sees the real position and waiting time. Prices, schemes, weather, a crop doctor, seeds and transport are in the same app, in seven Indian languages.
 
-- **Earlier version, live:** https://agri-queue-ruby.vercel.app
+- **Live app:** https://agriqueue-india.vercel.app
 - **More detail:** [INSTALLATION.md](INSTALLATION.md) · [DOCUMENTATION.md](DOCUMENTATION.md)
 
 ## Contents
@@ -219,6 +219,7 @@ If you find a key in the code or in a screenshot, replace it at the provider at 
 
 ## What is not live yet
 
+- **Login on the live app** works only for phone numbers verified in the project's Twilio trial. Everything that needs no login is open to everyone.
 - **Payments are a demo.** No money moves, and the app says so.
 - **WhatsApp** is built and tested with a stand-in for Twilio, not yet with real messages.
 - **Daily mandi prices** have not yet been tested with a real data.gov.in key.

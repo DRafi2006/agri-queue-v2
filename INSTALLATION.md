@@ -2,7 +2,7 @@
 
 Complete instructions to install, configure, run locally, build, and deploy **AgriQueue**.
 
-- **Earlier version, live:** https://agri-queue-ruby.vercel.app
+- **Live app:** https://agriqueue-india.vercel.app
 - **Repository:** https://github.com/DRafi2006/agri-queue-v2
 
 ---
