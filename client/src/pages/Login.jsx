@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { m } from 'motion/react';
-import { ArrowRight, CircleAlert, ClipboardPaste, IdCard, Phone, RotateCw, UserRound } from 'lucide-react';
+import { ArrowRight, CircleAlert, ClipboardPaste, IdCard, Phone, Play, RotateCw, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api from '../utils/api';
 import { Fields, Foreground, Hills, Sky } from '../components/Scenes';
@@ -21,6 +21,8 @@ export default function Login() {
   const [profile, setProfile] = useState({ name: '', village: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [demoMobile, setDemoMobile] = useState(''); // set when this server has a shared demo account
+  useEffect(() => { api.get('/auth/demo').then((r) => setDemoMobile(r.data.mobile || '')).catch(() => {}); }, []);
   const [wait, setWait] = useState(0); // seconds until another code may be asked for
   useEffect(() => {
     if (wait <= 0) return undefined;
@@ -62,6 +64,12 @@ export default function Login() {
     });
   };
 
+  const tryDemo = () => run(async () => {
+    const { demo_otp } = await login(demoMobile);
+    await verifyOtp(demoMobile, demo_otp);
+    navigate(next, { replace: true });
+  });
+
   const saveName = (e) => {
     e.preventDefault();
     run(async () => {
@@ -90,6 +98,12 @@ export default function Login() {
             <button type="submit" className="btn btn-accent btn-lg btn-block" disabled={loading}>
               {loading ? <span className="spinner-sm" /> : <Phone size={22} aria-hidden />} {t('login.send_otp')}
             </button>
+            {demoMobile && (
+              <div className="demo-try">
+                <button type="button" className="btn btn-secondary btn-block" disabled={loading} onClick={tryDemo}><Play size={20} aria-hidden /> {t('login.demo_try')}</button>
+                <p className="muted">{t('login.demo_try_note')}</p>
+              </div>
+            )}
             <p className="note"><IdCard size={22} aria-hidden /> {t('login.other_soon')}</p>
           </form>
         )}

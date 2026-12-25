@@ -75,6 +75,7 @@ function AppContent() {
     <div className="app">
       <a href="#main" className="skip-link">{t('x.skip')}</a>
       <SiteHeader />
+      {farmer?.is_demo && !atStaff && <p className="demo-bar" role="note">{t('login.demo_bar')}</p>}
       {offline && <div className="offline-banner" role="status"><WifiOff size={22} aria-hidden /> {t('common.offline_msg')}</div>}
       <m.main
         id="main" className="app-main" key={location.pathname}

@@ -2,6 +2,7 @@ const { prepareGet, prepareAll, prepareRun } = require('../db');
 const { predictWaitTime } = require('../utils/waitTimePredictor');
 const { indiaDay, isDay } = require('../utils/indiaDate');
 const { slotsFor } = require('../utils/slots');
+const { notDemo } = require('../utils/security');
 
 /** Decoded for the app, and without the staff's WhatsApp number: these answers are public. */
 function publicCenter({ whatsapp_number, ...c }) {
@@ -12,7 +13,7 @@ const centerController = {
   async getAll(req, res) {
     const { crop, district, lat, lng } = req.query;
     const waiting = await prepareAll(
-      "SELECT center_id, COUNT(*) as count FROM bookings WHERE slot_date = ? AND status IN ('booked','queued','in_progress') GROUP BY center_id",
+      `SELECT center_id, COUNT(*) as count FROM bookings WHERE slot_date = ? AND status IN ('booked','queued','in_progress') AND ${notDemo('farmer_id')} GROUP BY center_id`,
       [indiaDay()]
     );
     const queue = Object.fromEntries(waiting.map((r) => [r.center_id, Number(r.count)]));
@@ -45,10 +46,10 @@ const centerController = {
     const [bookings, completed, slots] = await Promise.all([
       prepareAll(
         // Public answer: no names, farmer ids or token ids.
-        "SELECT slot_time, crop_type, status FROM bookings WHERE center_id = ? AND slot_date = ? AND status IN ('booked','queued','in_progress') ORDER BY CASE WHEN status = 'in_progress' THEN 0 ELSE 1 END, slot_time, id",
+        `SELECT slot_time, crop_type, status FROM bookings WHERE center_id = ? AND slot_date = ? AND status IN ('booked','queued','in_progress') AND ${notDemo('farmer_id')} ORDER BY CASE WHEN status = 'in_progress' THEN 0 ELSE 1 END, slot_time, id`,
         [center.id, today]
       ),
-      prepareGet("SELECT COUNT(*) as count FROM bookings WHERE center_id = ? AND slot_date = ? AND status = 'completed'", [center.id, today]),
+      prepareGet(`SELECT COUNT(*) as count FROM bookings WHERE center_id = ? AND slot_date = ? AND status = 'completed' AND ${notDemo('farmer_id')}`, [center.id, today]),
       slotsFor(center, date)
     ]);
 

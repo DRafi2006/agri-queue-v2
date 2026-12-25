@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { prepareGet, prepareAll, prepareRun } = require('../db');
-const { JWT_SECRET, loginEnabled, isDemoMobile, demoLogin, safeEqual, createLimiter } = require('../utils/security');
+const { JWT_SECRET, loginEnabled, demoMobiles, isDemoMobile, demoLogin, safeEqual, createLimiter } = require('../utils/security');
 const { generateOtp, smsReady, verifyReady, sendSms, startVerify, checkVerify } = require('../utils/smsService');
 
 const OTP_TTL = 5 * 60 * 1000;
@@ -19,6 +19,9 @@ const forget = (mobile) => prepareRun('DELETE FROM login_codes WHERE mobile = ?'
 
 const fail = (res, status, code, error) => res.status(status).json({ error, code });
 const isText = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64;
+
+// Many visitors open the shared demo account at once, so they all get the same code for ten minutes and none replaces another's.
+const demoCode = (mobile, back = 0) => String(parseInt(hashOtp(mobile, `demo:${Math.floor(Date.now() / 600000) - back}`).slice(0, 12), 16) % 1000000).padStart(6, '0');
 
 /** One code every 30 seconds and five an hour for each number. */
 async function canSend(mobile) {
@@ -44,6 +47,7 @@ async function issueOtp(mobile, show) {
 
 /** right, wrong, expired or failed */
 async function checkOtp(mobile, otp) {
+  if (isDemoMobile(mobile)) return otp === demoCode(mobile) || otp === demoCode(mobile, 1) ? 'right' : 'wrong';
   const stored = await prepareGet('SELECT * FROM login_codes WHERE mobile = ?', [mobile]);
   if (!stored?.code_hash) {
     if (!verifyReady()) return 'expired';
@@ -77,6 +81,11 @@ async function findById(farmerId, aadhaar) {
 }
 
 const authController = {
+  /** The shared account a visitor may try, if this server has one. */
+  demo(req, res) {
+    res.json({ mobile: (loginEnabled && demoMobiles[0]) || null });
+  },
+
   async login(req, res) {
     try {
       if (!loginEnabled) return fail(res, 503, 'login_unavailable', 'Login is not set up on this server yet.');
@@ -87,9 +96,10 @@ const authController = {
         return fail(res, 400, 'bad_mobile', 'Enter a 10-digit mobile number.');
       }
 
-      const isDemo = byMobile && isDemoMobile(mobile);
+      if (byMobile && isDemoMobile(mobile)) return res.json({ success: true, message: 'Demo account.', demo_otp: demoCode(mobile) });
+
       const devCodes = demoLogin && !smsReady();
-      if (!isDemo && !devCodes) {
+      if (!devCodes) {
         if (!smsReady()) {
           console.warn('[Login] No SMS service. Set TWILIO_VERIFY_SERVICE_SID (or TWILIO_PHONE_NUMBER) to send codes, DEMO_MOBILES for a shared demo account, or DEMO_LOGIN=true for local development.');
           return fail(res, 503, 'login_unavailable', 'We cannot send login codes right now.');
@@ -101,12 +111,14 @@ const authController = {
         // Same answer whether or not the ID exists, so IDs cannot be looked up here.
         const answer = { success: true, message: 'If this ID is registered, a code was sent to its mobile number.' };
         const farmer = await findById(farmer_id, aadhaar);
+        // A demo number may belong to somebody, so it is never texted.
+        if (farmer && isDemoMobile(farmer.mobile)) return res.json(answer);
         if (farmer && devCodes) answer.demo_otp = (await issueOtp(farmer.mobile, true)).otp;
         else if (farmer && await canSend(farmer.mobile)) await issueOtp(farmer.mobile, false);
         return res.json(answer);
       }
 
-      const show = isDemo || devCodes;
+      const show = devCodes;
       if (!show && !await canSend(mobile)) return fail(res, 429, 'otp_wait', 'Please wait before asking for another code.');
 
       const { otp, result } = await issueOtp(mobile, show);
@@ -148,7 +160,7 @@ const authController = {
         // The account is created only once the number is proven.
         await prepareRun(
           'INSERT INTO farmers (name, mobile, farmer_id) VALUES (?, ?, ?)',
-          ['New Farmer', mobile, `FRM${Date.now().toString(36).toUpperCase()}`]
+          [isDemoMobile(mobile) ? 'Demo Farmer' : 'New Farmer', mobile, `FRM${Date.now().toString(36).toUpperCase()}`]
         );
         farmer = await prepareGet('SELECT * FROM farmers WHERE mobile = ?', [mobile]);
       }
@@ -176,7 +188,8 @@ const authController = {
           district: farmer.district,
           land_size: farmer.land_size,
           crop_types: typeof farmer.crop_types === 'string' ? JSON.parse(farmer.crop_types || '[]') : (farmer.crop_types || []),
-          preferred_language: farmer.preferred_language
+          preferred_language: farmer.preferred_language,
+          is_demo: isDemoMobile(farmer.mobile)
         }
       });
     } catch (err) {

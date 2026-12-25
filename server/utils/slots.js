@@ -1,5 +1,6 @@
 const { prepareAll } = require('../db');
 const { indiaClock } = require('./indiaDate');
+const { notDemo } = require('./security');
 
 /** One slot an hour while the mandi is open. */
 function slotTimes(center) {
@@ -14,7 +15,7 @@ const slotOver = (day, time) => `${day}T${time}` <= indiaClock();
 /** Every slot of one day with the places really taken. */
 async function slotsFor(center, day) {
   const rows = await prepareAll(
-    "SELECT slot_time, COUNT(*) as count FROM bookings WHERE center_id = ? AND slot_date = ? AND status != 'cancelled' GROUP BY slot_time",
+    `SELECT slot_time, COUNT(*) as count FROM bookings WHERE center_id = ? AND slot_date = ? AND status != 'cancelled' AND ${notDemo('farmer_id')} GROUP BY slot_time`,
     [center.id, day]
   );
   const taken = Object.fromEntries(rows.map((r) => [r.slot_time, Number(r.count)]));

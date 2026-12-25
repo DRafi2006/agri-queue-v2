@@ -2,13 +2,14 @@ const { prepareGet, prepareAll, prepareRun } = require('../db');
 const { predictWaitTime } = require('../utils/waitTimePredictor');
 const { indiaDay } = require('../utils/indiaDate');
 const { notifyBooking, notifySoon } = require('./notify');
+const { notDemo } = require('../utils/security');
 
 const ACTIVE = "('booked','queued','in_progress')";
 
 /** Farmers still to be served before this visit: earlier slots first, then whoever booked first. */
 async function aheadOf(b, { sameSlot = false } = {}) {
   const row = await prepareGet(
-    `SELECT COUNT(*) as count FROM bookings WHERE center_id = ? AND slot_date = ? AND status IN ${ACTIVE} AND id != ?
+    `SELECT COUNT(*) as count FROM bookings WHERE center_id = ? AND slot_date = ? AND status IN ${ACTIVE} AND id != ? AND ${notDemo('farmer_id')}
      AND (status = 'in_progress' OR (slot_time = ? AND id < ?)${sameSlot ? '' : ' OR slot_time < ?'})`,
     [b.center_id, b.slot_date, b.id, b.slot_time, b.id, ...(sameSlot ? [] : [b.slot_time])]
   );
@@ -72,13 +73,13 @@ async function finishToken(code, { centerIds, by = 'scan' } = {}) {
   return { status: 200, body: { success: true, message: 'Visit completed.', token_code: token.token_code } };
 }
 
-/** Today's line, in the order farmers are served. */
-const lineToday = (centerId) => prepareAll(`
+/** Today's line, in the order farmers are served. A demo visit is seen only by the demo account itself (`viewerId`). */
+const lineToday = (centerId, viewerId = 0) => prepareAll(`
   SELECT b.id, b.farmer_id, b.status, b.slot_time, b.crop_type, b.estimated_quantity, f.name as farmer_name, t.token_code
   FROM bookings b JOIN farmers f ON b.farmer_id = f.id LEFT JOIN tokens t ON t.booking_id = b.id
-  WHERE b.center_id = ? AND b.slot_date = ? AND b.status IN ${ACTIVE}
+  WHERE b.center_id = ? AND b.slot_date = ? AND b.status IN ${ACTIVE} AND (${notDemo('b.farmer_id')} OR b.farmer_id = ?)
   ORDER BY CASE WHEN b.status = 'in_progress' THEN 0 ELSE 1 END, b.slot_time, b.id
-`, [centerId, indiaDay()]);
+`, [centerId, indiaDay(), viewerId]);
 
 /** After the line moves, tells the farmers who are nearly at the front to come. */
 async function tellNext(centerId) {

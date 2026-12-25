@@ -1,6 +1,7 @@
 const { prepareGet } = require('../db');
 const { predictWaitTime } = require('../utils/waitTimePredictor');
 const { indiaDay } = require('../utils/indiaDate');
+const { notDemo } = require('../utils/security');
 const { lineToday, placeOf } = require('../services/queueService');
 
 const queueController = {
@@ -11,10 +12,10 @@ const queueController = {
 
     const today = indiaDay();
 
-    const queue = await lineToday(centerId);
+    const queue = await lineToday(centerId, req.farmer?.id);
 
     const completed = await prepareGet(
-      "SELECT COUNT(*) as count FROM bookings WHERE center_id = ? AND slot_date = ? AND status = 'completed'",
+      `SELECT COUNT(*) as count FROM bookings WHERE center_id = ? AND slot_date = ? AND status = 'completed' AND ${notDemo('farmer_id')}`,
       [centerId, today]
     );
 
@@ -45,7 +46,7 @@ const queueController = {
     const date = indiaDay();
     const line = await lineToday(center.id);
     const completed = await prepareGet(
-      "SELECT COUNT(*) as count FROM bookings WHERE center_id = ? AND slot_date = ? AND status = 'completed'",
+      `SELECT COUNT(*) as count FROM bookings WHERE center_id = ? AND slot_date = ? AND status = 'completed' AND ${notDemo('farmer_id')}`,
       [center.id, date]
     );
     res.json({

@@ -1,4 +1,5 @@
 const { prepareGet, prepareRun } = require('../db');
+const { isDemoMobile } = require('../utils/security');
 
 const farmerController = {
   async getProfile(req, res) {
@@ -19,7 +20,9 @@ const farmerController = {
   },
 
   async updateProfile(req, res) {
-    const { name, village, district, state, land_size, crop_types, preferred_language, notification_prefs } = req.body;
+    const isDemo = isDemoMobile(req.farmer.mobile);
+    // The next visitor would see what one visitor of the demo account writes about themselves.
+    const { name, village, district, state, land_size, crop_types, preferred_language, notification_prefs } = isDemo ? { preferred_language: req.body.preferred_language } : req.body;
     const farmerId = req.params.id;
 
     if (req.farmer.id !== parseInt(farmerId)) {

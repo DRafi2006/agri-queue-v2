@@ -1,4 +1,4 @@
-.login-page { position: relative; min-height: 100svh; display: grid; align-items: center; justify-items: center; padding: calc(var(--header-h) + 24px) 16px calc(var(--tabbar-h) + 32px); overflow: clip; isolation: isolate; }
+.login-page { position: relative; min-height: 100svh; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; justify-items: center; padding: calc(var(--header-h) + 24px) 16px calc(var(--tabbar-h) + 32px); overflow: clip; isolation: isolate; }
 .login-scene, .login-scene > div { position: absolute; inset: 0; z-index: -1; }
 .login-scene svg { width: 100%; height: 100%; }
 .login-card { width: 100%; max-width: 460px; padding: 36px 32px; background: var(--paper); border-radius: var(--radius-2xl); box-shadow: var(--shadow-xl); }
@@ -10,6 +10,7 @@
 .phone-field input::placeholder { color: #A9B1A8; font-weight: 500; }
 .otp-input { min-height: 72px; text-align: center; font-size: 2.1rem; font-weight: 700; letter-spacing: .4em; padding-left: .6em; }
 .demo-otp { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border: 2px dashed var(--marigold); border-radius: var(--radius-md); background: var(--marigold-soft); font-weight: 650; text-align: left; }
+.demo-try { display: grid; gap: 8px; text-align: center; font-size: var(--font-size-sm); }
 .demo-otp small { display: block; font-weight: 500; }
 .demo-otp strong { font-size: 1.5rem; letter-spacing: .12em; }
 @media (max-width: 480px) { .login-card { padding: 28px 20px; border-radius: var(--radius-xl); } }

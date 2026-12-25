@@ -4,16 +4,33 @@ const { indiaDay, isDay } = require('../utils/indiaDate');
 const { slotTimes, slotOver } = require('../utils/slots');
 const { placeOf, tellNext } = require('../services/queueService');
 const { notifyBooking } = require('../services/notify');
+const { isDemoMobile, notDemo, createLimiter } = require('../utils/security');
 
 const DAYS_AHEAD = 30;
+const DEMO_KEEPS = 5;
+const demoLimit = createLimiter(60, 60 * 60 * 1000);
 const fail = (res, status, code, error) => res.status(status).json({ error, code });
 const isActive = (b) => ['booked', 'queued', 'in_progress'].includes(b.status);
+
+/** Everyone shares the demo account, so only its newest visits stay. */
+async function tidyDemo(farmerId) {
+  const old = (await prepareAll('SELECT id FROM bookings WHERE farmer_id = ? ORDER BY id DESC', [farmerId])).slice(DEMO_KEEPS).map((b) => b.id);
+  for (const id of old) {
+    await prepareRun('DELETE FROM tokens WHERE booking_id = ?', [id]);
+    await prepareRun('DELETE FROM message_log WHERE booking_id = ?', [id]);
+    await prepareRun('DELETE FROM bookings WHERE id = ? AND farmer_id = ?', [id, farmerId]);
+  }
+  const notes = await prepareAll('SELECT id FROM notifications WHERE farmer_id = ? ORDER BY id DESC', [farmerId]);
+  if (notes.length > 10) await prepareRun('DELETE FROM notifications WHERE farmer_id = ? AND id < ?', [farmerId, notes[9].id]);
+}
 
 const bookingController = {
   async create(req, res) {
     try {
       const { center_id, slot_date, slot_time, crop_type, estimated_quantity } = req.body;
       const farmer_id = req.farmer.id;
+      const isDemo = isDemoMobile(req.farmer.mobile);
+      if (isDemo && !demoLimit(req.ip)) return res.status(429).json({ error: 'Too many demo bookings. Please try again later.' });
 
       if (!center_id || !slot_date || !slot_time) {
         return res.status(400).json({ error: 'center_id, slot_date, and slot_time are required.' });
@@ -35,14 +52,15 @@ const bookingController = {
       const { tokenCode, qrData } = await generateToken();
       const made = await oneAtATime(center_id, async (db) => {
         const booked = await db.get(
-          "SELECT COUNT(*) as count FROM bookings WHERE center_id = ? AND slot_date = ? AND slot_time = ? AND status != 'cancelled'",
+          `SELECT COUNT(*) as count FROM bookings WHERE center_id = ? AND slot_date = ? AND slot_time = ? AND status != 'cancelled' AND ${notDemo('farmer_id')}`,
           [center_id, slot_date, slot_time]
         );
         if (booked && booked.count >= center.capacity_per_slot) {
           return { full: true };
         }
 
-        const existing = await db.get(
+        // An earlier visitor of the demo account may have booked the same day.
+        const existing = !isDemo && await db.get(
           "SELECT id FROM bookings WHERE farmer_id = ? AND center_id = ? AND slot_date = ? AND status != 'cancelled'",
           [farmer_id, center_id, slot_date]
         );
@@ -50,7 +68,7 @@ const bookingController = {
 
         const queuePos = await db.get(
           // Counts on after a cancellation, so two farmers never get the same number.
-          'SELECT MAX(queue_position) as last FROM bookings WHERE center_id = ? AND slot_date = ?',
+          `SELECT MAX(queue_position) as last FROM bookings WHERE center_id = ? AND slot_date = ? AND ${notDemo('farmer_id')}`,
           [center_id, slot_date]
         );
         const queuePosition = Number(queuePos?.last || 0) + 1;
@@ -79,6 +97,7 @@ const bookingController = {
       );
 
       await notifyBooking(bookingId, 'booking_confirmed');
+      if (isDemo) await tidyDemo(farmer_id);
 
       const booking = await prepareGet('SELECT * FROM bookings WHERE id = ?', [bookingId]);
       const place = await placeOf(booking, center);

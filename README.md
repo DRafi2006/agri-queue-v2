@@ -130,7 +130,7 @@ All of these go in `server/.env`. Everything is optional on your own computer. T
 | `DATA_GOV_API_KEY` | Daily mandi prices |
 | `STAFF_SCAN_KEY` | Opens the staff page. At least 16 characters |
 | `DEMO_LOGIN` | `true` shows the login code on screen. Ignored online |
-| `DEMO_MOBILES` | Numbers for a public demo account. Anyone can open these accounts, so never list a real farmer |
+| `DEMO_MOBILES` | Turns on **Try the demo account** on the login page, e.g. `9876543210`. Everyone shares it and no SMS is sent. Its bookings are practice: they take no real place, stay out of the queue and staff page, and only the newest five are kept. Never list a real farmer |
 | `TWILIO_WHATSAPP_NUMBER`, `TWILIO_WA_*` | WhatsApp messages |
 
 Restart the server after a change. `/api/health` shows which services are ready, and never shows a key.
@@ -219,7 +219,7 @@ If you find a key in the code or in a screenshot, replace it at the provider at 
 
 ## What is not live yet
 
-- **Login on the live app** works only for phone numbers verified in the project's Twilio trial. Everything that needs no login is open to everyone.
+- **Login on the live app** works only for phone numbers verified in the project's Twilio trial. Everyone else can press **Try the demo account** on the login page: its bookings are for practice only.
 - **Payments are a demo.** No money moves, and the app says so.
 - **WhatsApp** is built and tested with a stand-in for Twilio, not yet with real messages.
 - **Daily mandi prices** have not yet been tested with a real data.gov.in key.
@@ -238,4 +238,3 @@ If you find a key in the code or in a screenshot, replace it at the provider at 
 | The AI Doctor says it is busy | The free AI limit for this minute is used up. Try again in a minute |
 | The phone doesn't share its position | GPS needs `https` or `localhost`. Typing a town always works |
 | No prices, only MSP | Add `DATA_GOV_API_KEY` |
-

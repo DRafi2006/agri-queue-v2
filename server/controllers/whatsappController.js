@@ -3,6 +3,7 @@ const { indiaDay } = require('../utils/indiaDate');
 const { farmerText, day, clock } = require('../utils/messages');
 const { whatsappReady, publicUrl } = require('../services/whatsappService');
 const { prefsOf } = require('../services/notify');
+const { isDemoMobile } = require('../utils/security');
 const { callToken, finishToken, lineToday } = require('../services/queueService');
 
 const RANK = ['sending', 'accepted', 'queued', 'sent', 'delivered', 'read'];
@@ -61,11 +62,12 @@ const whatsappController = {
 
   async getMine(req, res) {
     const farmer = await prepareGet('SELECT notification_prefs FROM farmers WHERE id = ?', [req.farmer.id]);
-    res.json({ available: whatsappReady(), on: prefsOf(farmer.notification_prefs).whatsapp_opt_in === true });
+    res.json({ available: whatsappReady() && !isDemoMobile(req.farmer.mobile), on: prefsOf(farmer.notification_prefs).whatsapp_opt_in === true });
   },
 
   async setMine(req, res) {
     if (typeof req.body?.on !== 'boolean') return res.status(400).json({ error: '"on" must be true or false.' });
+    if (isDemoMobile(req.farmer.mobile)) return res.status(403).json({ error: 'Not available in the demo account.' });
     await setOptIn(req.farmer.id, req.body.on);
     res.json({ available: whatsappReady(), on: req.body.on });
   },

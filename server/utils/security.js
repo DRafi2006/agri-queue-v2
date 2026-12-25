@@ -17,9 +17,16 @@ const JWT_SECRET = hasSecret ? configured : crypto.randomBytes(32).toString('hex
 // Several production instances would each make up their own random secret, so refuse to log anyone in.
 const loginEnabled = hasSecret || !isProduction;
 
-const demoMobiles = (process.env.DEMO_MOBILES || '').split(',').map((m) => m.trim()).filter(Boolean);
+const demoMobiles = (process.env.DEMO_MOBILES || '').split(',').map((m) => m.trim()).filter((m) => /^[6-9]\d{9}$/.test(m));
 /** Shared accounts whose code is shown to everyone on purpose. */
 const isDemoMobile = (mobile) => demoMobiles.includes(mobile);
+/**
+ * SQL condition that leaves out demo visits, which are practice: they take no place and are in nobody's line.
+ * The numbers are checked above to be digits only.
+ */
+const notDemo = (column) => (demoMobiles.length
+  ? `${column} NOT IN (SELECT id FROM farmers WHERE mobile IN (${demoMobiles.map((m) => `'${m}'`).join(',')}))`
+  : '1 = 1');
 /** Local development only: show the code for any number. */
 const demoLogin = process.env.DEMO_LOGIN === 'true' && !isProduction;
 
@@ -45,4 +52,4 @@ function createLimiter(max, windowMs) {
   };
 }
 
-module.exports = { isProduction, JWT_SECRET, loginEnabled, isDemoMobile, demoLogin, safeEqual, createLimiter };
+module.exports = { isProduction, JWT_SECRET, loginEnabled, demoMobiles, isDemoMobile, notDemo, demoLogin, safeEqual, createLimiter };

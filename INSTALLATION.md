@@ -87,7 +87,7 @@ Copy-Item client\.env.example client\.env
 | `GEMINI_API_KEY` | Optional | — | Enables Google Gemini fallback for AI features |
 | `DATA_GOV_API_KEY` | Optional | — | Today's mandi prices from data.gov.in. Without it the price page shows only the MSP list |
 | `DEMO_LOGIN` | No | off | `true` shows the login code for any number. Local development only; ignored in production |
-| `DEMO_MOBILES` | No | — | Comma-separated shared demo numbers whose code is always shown, e.g. `9876543210`. Never a real farmer's number |
+| `DEMO_MOBILES` | No | — | Comma-separated shared demo numbers, e.g. `9876543210`. The login page then offers **Try the demo account**. Bookings made there are practice and stay out of the real queue. Never a real farmer's number |
 | `STAFF_SCAN_KEY` | No | — | Key (16+ characters) that mandi staff type on the `/staff` page to scan, call and finish tokens. The page stays closed without it. The live camera needs https |
 | `GROQ_VISION_MODELS`, `GROQ_TEXT_MODELS`, `GEMINI_VISION_MODELS`, `GEMINI_TEXT_MODELS` | No | built in | Comma-separated model names, for when a provider retires one |
 | `TWILIO_ACCOUNT_SID` | For real farmers | — | Twilio account, for login codes and WhatsApp |

@@ -2,10 +2,11 @@ const { prepareGet, prepareRun } = require('../db');
 const { indiaClock } = require('../utils/indiaDate');
 const { farmerText, mandiText } = require('../utils/messages');
 const { whatsappReady, sendWhatsApp } = require('./whatsappService');
+const { isDemoMobile } = require('../utils/security');
 
 const prefsOf = (value) => { try { return (typeof value === 'string' ? JSON.parse(value) : value) || {}; } catch { return {}; } };
-/** Farmers get WhatsApp messages only after they switched them on themselves. */
-const wantsWhatsApp = (farmer) => prefsOf(farmer.notification_prefs).whatsapp_opt_in === true;
+/** Farmers get WhatsApp messages only after they switched them on themselves. The demo account never does. */
+const wantsWhatsApp = (farmer) => !isDemoMobile(farmer.mobile) && prefsOf(farmer.notification_prefs).whatsapp_opt_in === true;
 
 const load = (id) => prepareGet(`
   SELECT b.*, f.name as farmer_name, f.mobile, f.preferred_language, f.notification_prefs,
@@ -42,6 +43,7 @@ async function tellFarmer(b, event, extra = {}) {
 }
 
 async function tellMandi(b, event) {
+  if (isDemoMobile(b.mobile)) return;
   const status = !whatsappReady() ? 'not_set_up' : !b.whatsapp_number ? 'no_number' : 'sending';
   const logId = await claim(b.id, 'mandi', event, status);
   if (!logId || status !== 'sending') return;
