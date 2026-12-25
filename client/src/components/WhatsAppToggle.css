@@ -1,0 +1,11 @@
+.wa-toggle { display: flex; align-items: center; gap: 14px; margin: 16px 0; padding: 14px 16px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); cursor: pointer; }
+.wa-toggle > svg { flex: none; color: var(--color-primary); }
+.wa-toggle > span { flex: 1; min-width: 0; }
+.wa-toggle strong, .wa-toggle small { display: block; }
+.wa-toggle small { color: var(--color-text-secondary); }
+.wa-toggle input { flex: none; appearance: none; width: 56px; height: 32px; border-radius: 16px; background: var(--color-text-muted); position: relative; cursor: pointer; transition: background .2s; }
+.wa-toggle input::after { content: ''; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .2s; }
+.wa-toggle input:checked { background: var(--color-primary); }
+.wa-toggle input:checked::after { transform: translateX(24px); }
+.wa-toggle input:disabled { opacity: .6; }
+.wa-toggle input:focus-visible { outline: 3px solid var(--marigold); outline-offset: 2px; }

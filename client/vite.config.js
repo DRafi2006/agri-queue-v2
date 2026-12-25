@@ -7,13 +7,13 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
+      includeAssets: ['favicon.svg'],
       manifest: {
         name: 'AgriQueue',
         short_name: 'AgriQueue',
         description: 'Digital queue management for crop procurement centers',
-        theme_color: '#2D6A4F',
-        background_color: '#FAFAF5',
+        theme_color: '#0F3D2E',
+        background_color: '#FBF6E9',
         display: 'standalone',
         icons: [
           {
@@ -37,18 +37,26 @@ export default defineConfig({
       workbox: {
         runtimeCaching: [
           {
-            urlPattern: /^http:\/\/localhost:5000\/api\/.*/i,
-            handler: 'StaleWhileRevalidate',
+            // Live data first; the last saved copy when the network is slow or gone.
+            // Login, OTP and payment calls are left out on purpose.
+            urlPattern: ({ url, request }) => request.method === 'GET' && /\/api\/(bookings|centers|market-prices|schemes|seeds|queue|notifications)/.test(url.pathname),
+            handler: 'NetworkFirst',
             options: {
               cacheName: 'api-cache',
-              expiration: {
-                maxEntries: 100,
-                maxAgeSeconds: 60 * 60 * 24 * 7 // 7 days
-              },
-              cacheableResponse: {
-                statuses: [0, 200]
-              }
+              networkTimeoutSeconds: 6,
+              expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 7 },
+              cacheableResponse: { statuses: [200] }
             }
+          },
+          {
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/locales/'),
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'locales-cache', cacheableResponse: { statuses: [200] } }
+          },
+          {
+            urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'font-cache', expiration: { maxEntries: 40 }, cacheableResponse: { statuses: [0, 200] } }
           },
           {
             urlPattern: /^https:\/\/images\.unsplash\.com\/.*/i,

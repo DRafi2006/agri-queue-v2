@@ -1,0 +1,11 @@
+.voice-fab { position: fixed; right: 24px; bottom: 24px; z-index: 80; display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 0 24px 0 20px; border: 3px solid var(--paper); border-radius: var(--radius-full); background: var(--forest-800); color: #fff; font-weight: 650; box-shadow: var(--shadow-xl); transition: transform var(--transition-fast), background var(--transition-fast); }
+.voice-fab:hover { background: var(--forest-700); transform: translateY(-2px); }
+.voice-fab svg { color: var(--marigold); }
+.voice-fab.on-call { background: var(--color-error); }
+.voice-fab.on-call svg { color: #fff; }
+@media (max-width: 899px) { .voice-fab { right: 14px; bottom: calc(var(--tabbar-h) + 14px); min-height: 58px; min-width: 58px; padding: 0; justify-content: center; } .voice-fab:not(.on-call) span { display: none; } .voice-fab.on-call { padding: 0 18px; } }
+.voice-body { display: grid; justify-items: center; gap: 22px; text-align: center; }
+.voice-mic { display: grid; place-items: center; width: 120px; height: 120px; border: 0; border-radius: 50%; background: var(--marigold); color: var(--forest-900); transition: background var(--transition-base); }
+.voice-mic.on { background: var(--color-error); color: #fff; animation: mic 1.5s infinite; }
+@keyframes mic { 0% { box-shadow: 0 0 0 0 rgba(179, 38, 30, .45); } 100% { box-shadow: 0 0 0 28px rgba(179, 38, 30, 0); } }
+.voice-status { min-height: 1.6em; font-size: var(--font-size-lg); font-weight: 600; }

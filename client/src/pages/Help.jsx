@@ -1,59 +1,35 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AnimatePresence, m } from 'motion/react';
+import { MessageCircle, Mic, PhoneCall, Plus } from 'lucide-react';
+import { openVoice } from '../components/navConfig';
+import { PageHeader } from '../components/ui';
+import './pages.css';
+
+const WHATSAPP = import.meta.env.VITE_WHATSAPP_NUMBER; // digits only, e.g. 91XXXXXXXXXX
 
 export default function Help() {
   const { t } = useTranslation();
-  const [openQ, setOpenQ] = useState(0);
-
-  const faqs = [
-    { q: t('help.faq_booking'), a: t('help.faq_booking_ans') },
-    { q: t('help.faq_token'), a: t('help.faq_token_ans') },
-    { q: t('help.faq_queue'), a: t('help.faq_queue_ans') },
-    { q: t('help.faq_offline'), a: t('help.faq_offline_ans') },
-    { q: t('help.faq_otp'), a: t('help.faq_otp_ans') },
-  ];
-
+  const [open, setOpen] = useState('booking');
   return (
     <div className="page">
-      <div className="container" style={{ maxWidth: 800 }}>
-        <h1 className="page-title animate-in">❓ {t('help.title')}</h1>
-
-        <div className="grid-2" style={{ marginBottom: 40 }}>
-          <div className="card animate-in" style={{ animationDelay: '0.1s' }}>
-            <div className="card-body" style={{ textAlign: 'center', padding: 32 }}>
-              <div style={{ fontSize: 40, marginBottom: 12 }}>📞</div>
-              <h3 style={{ marginBottom: 8 }}>{t('help.contact')}</h3>
-              <p style={{ color: 'var(--color-text-secondary)', marginBottom: 16 }}>Available Mon-Sat, 8am-6pm</p>
-              <a href="tel:18001801551" className="btn btn-primary btn-block">📞 {t('help.phone')}: 1800-180-1551</a>
-            </div>
-          </div>
-          <div className="card animate-in" style={{ animationDelay: '0.2s' }}>
-            <div className="card-body" style={{ textAlign: 'center', padding: 32 }}>
-              <div style={{ fontSize: 40, marginBottom: 12 }}>💬</div>
-              <h3 style={{ marginBottom: 8 }}>WhatsApp Support</h3>
-              <p style={{ color: 'var(--color-text-secondary)', marginBottom: 16 }}>24/7 Automated Assistant</p>
-              <a href="https://wa.me/919876543210" target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-block" style={{ color: '#25D366', borderColor: '#25D366' }}>
-                💬 {t('help.whatsapp')}
-              </a>
-            </div>
+      <div className="container" style={{ maxWidth: 940 }}>
+        <PageHeader title={t('help.title')} />
+        <div className="help-cards">
+          <section className="help-call"><div><h2>{t('help.kcc')}</h2><p>{t('help.kcc_sub')}</p></div><a href="tel:18001801551" className="btn btn-accent btn-lg num"><PhoneCall aria-hidden /> 1800-180-1551</a></section>
+          <div className="help-side">
+            <button type="button" onClick={openVoice}><Mic size={34} aria-hidden /><span><strong>{t('navx.voice')}</strong>{t('navx.d_voice')}</span></button>
+            {WHATSAPP ? <a href={`https://wa.me/${WHATSAPP}`} target="_blank" rel="noopener noreferrer"><MessageCircle size={34} aria-hidden /><strong>{t('help.whatsapp')}</strong></a>
+              : <div><MessageCircle size={34} aria-hidden /><span><strong>{t('help.whatsapp')}</strong>{t('x.soon')}</span></div>}
           </div>
         </div>
-
-        <h2 className="section-heading animate-in" style={{ animationDelay: '0.3s' }}>{t('help.faq')}</h2>
-        
-        <div className="animate-in" style={{ animationDelay: '0.4s' }}>
-          {faqs.map((faq, i) => (
-            <div key={i} className="accordion-item">
-              <div className="accordion-header" onClick={() => setOpenQ(openQ === i ? -1 : i)}>
-                <span>{faq.q}</span>
-                <span>{openQ === i ? '−' : '+'}</span>
-              </div>
-              <div className={`accordion-body ${openQ === i ? 'open' : ''}`}>
-                <p style={{ color: 'var(--color-text-secondary)' }}>{faq.a}</p>
-              </div>
-            </div>
-          ))}
-        </div>
+        <h2 className="section-heading">{t('help.faq')}</h2>
+        {['booking', 'token', 'queue', 'offline', 'otp'].map((k) => (
+          <div key={k} className="faq">
+            <button type="button" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}>{t(`help.faq_${k}`)} <Plus aria-hidden /></button>
+            <AnimatePresence initial={false}>{open === k && <m.div className="faq-body" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.25 }}><p>{t(`help.faq_${k}_ans`)}</p></m.div>}</AnimatePresence>
+          </div>
+        ))}
       </div>
     </div>
   );

@@ -6,6 +6,7 @@
       "includeFiles": "server/node_modules/sql.js/dist/sql-wasm.wasm"
     }
   },
+  "regions": ["sin1"],
   "rewrites": [
     {
       "source": "/api/(.*)",

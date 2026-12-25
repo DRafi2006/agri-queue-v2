@@ -1,143 +1,117 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { MapContainer, TileLayer, Marker, Popup, Circle } from 'react-leaflet';
+import { Circle, CircleMarker, MapContainer, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
-import L from 'leaflet';
+import { CalendarPlus, ListOrdered, MapPin, Navigation, Search } from 'lucide-react';
 import api from '../utils/api';
+import { cropName, mandiName } from '../utils/format';
+import useMyPlace, { kmText, useNearest } from '../hooks/useMyPlace';
+import PlaceBar from '../components/PlaceBar';
+import { EmptyState, ErrorState, PageHeader, PageSkeleton } from '../components/ui';
+import './pages.css';
 
-// Fix Leaflet icon issue
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-});
-
-// Helper function for Heatmap color
-const getHeatmapColor = (current, capacity) => {
-  if (!capacity) return '#059669'; // Green if unknown
-  const ratio = current / capacity;
-  if (ratio > 0.8) return '#DC2626'; // Red (Crowded)
-  if (ratio > 0.5) return '#D97706'; // Yellow (Moderate)
-  return '#059669'; // Green (Empty)
+const INDIA = [22.9, 79.74];
+const load3 = (c) => {
+  const ratio = c.current_queue / (c.capacity_per_slot || 100);
+  if (ratio > 0.8) return { color: '#B3261E', label: 'map.busy' };
+  if (ratio > 0.5) return { color: '#D98200', label: 'map.medium' };
+  return { color: '#1F7A4D', label: 'map.quiet' };
 };
+
+function FlyTo({ center }) {
+  const map = useMap();
+  useEffect(() => { if (center) map.flyTo([center.location_lat, center.location_lng], 8, { duration: 0.8 }); }, [center, map]);
+  return null;
+}
+
+/** Moves to the farmer once, when their place becomes known. After that the map is theirs to move. */
+function ShowMe({ place }) {
+  const map = useMap();
+  const known = place && (place.gps ? 'gps' : place.name);
+  useEffect(() => { if (known) map.flyTo([place.lat, place.lng], 9, { duration: 0.8 }); }, [known, map]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
 
 export default function MapView() {
   const { t } = useTranslation();
-  const [centers, setCenters] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCrop, setSelectedCrop] = useState('');
-
-  useEffect(() => {
-    api.get('/centers')
-      .then(res => { setCenters(res.data); setLoading(false); })
-      .catch(() => setLoading(false));
+  const [centers, setCenters] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [search, setSearch] = useState('');
+  const [crop, setCrop] = useState('');
+  const [picked, setPicked] = useState(null);
+  const [limit, setLimit] = useState(12);
+  const { place } = useMyPlace({ follow: true });
+  const nearest = useNearest(centers, place);
+  const load = useCallback(() => {
+    setFailed(false);
+    api.get('/centers').then((r) => setCenters(r.data)).catch(() => setFailed(true));
   }, []);
+  useEffect(load, [load]);
 
-  const allCrops = [...new Set(centers.flatMap(c => c.crops_accepted || []))].sort();
+  const crops = useMemo(() => [...new Set((centers || []).flatMap((c) => c.crops_accepted || []))].sort(), [centers]);
+  const list = useMemo(() => {
+    const q = search.toLowerCase().trim();
+    return (nearest || []).filter((c) => (!crop || c.crops_accepted?.includes(crop)) && (!q || `${c.name} ${c.address} ${c.district} ${c.state}`.toLowerCase().includes(q)));
+  }, [nearest, search, crop]);
 
-  const filteredCenters = centers.filter(c => {
-    const matchesSearch = c.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                          c.address.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesCrop = selectedCrop ? (c.crops_accepted || []).includes(selectedCrop) : true;
-    return matchesSearch && matchesCrop;
-  });
-
-  // Default center of India
-  const centerPos = [22.9074872, 79.7400652];
-
-  if (loading) return <div className="loading-page"><div className="spinner" /><p>{t('common.loading')}</p></div>;
+  if (failed) return <div className="page"><div className="container"><ErrorState onRetry={load} /></div></div>;
+  if (!centers) return <PageSkeleton />;
 
   return (
     <div className="page">
       <div className="container">
-        <h1 className="page-title animate-in">🗺️ {t('map.title')}</h1>
-
-        <div className="grid-2 animate-in" style={{ marginBottom: 20 }}>
-          <div className="form-group" style={{ marginBottom: 0 }}>
-            <input 
-              type="text" 
-              className="form-input" 
-              placeholder={t('map.search')}
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-            />
-          </div>
-          <div className="form-group" style={{ marginBottom: 0 }}>
-            <select className="form-select" value={selectedCrop} onChange={e => setSelectedCrop(e.target.value)}>
-              <option value="">{t('common.all')} {t('map.crops')}</option>
-              {allCrops.map(c => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </div>
+        <PageHeader title={t('map.title')} subtitle={t('map.sub')} />
+        <PlaceBar follow />
+        <div className="toolbar">
+          <label className="search-field"><span className="sr-only">{t('map.search')}</span><Search size={22} aria-hidden /><input type="search" className="form-input" placeholder={t('flow.search_mandi')} value={search} onChange={(e) => { setSearch(e.target.value); setLimit(12); }} /></label>
+          <select className="form-select" aria-label={t('map.filter_crop')} value={crop} onChange={(e) => setCrop(e.target.value)}>
+            <option value="">{t('map.all_crops')}</option>{crops.map((c) => <option key={c} value={c}>{cropName(c, t)}</option>)}
+          </select>
         </div>
-
-        <div className="card animate-in" style={{ overflow: 'hidden', height: '65vh', display: 'flex', flexDirection: 'column', animationDelay: '0.1s' }}>
-          <div style={{ flex: 1, position: 'relative' }}>
-            <MapContainer center={centerPos} zoom={5} style={{ width: '100%', height: '100%', zIndex: 1 }}>
-              <TileLayer
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-              />
-              {filteredCenters.map(c => (
-                <div key={c.id}>
-                  {/* --- FEATURE: Live Crowd Heatmap --- */}
-                  <Circle 
-                    center={[c.location_lat, c.location_lng]} 
-                    pathOptions={{ 
-                      fillColor: getHeatmapColor(c.current_queue, c.capacity_per_slot || 100), 
-                      fillOpacity: 0.3,
-                      color: getHeatmapColor(c.current_queue, c.capacity_per_slot || 100),
-                      weight: 1
-                    }} 
-                    radius={50000} // Radius in meters (visual size)
-                  />
-                  {/* --------------------------------------------- */}
-
-                  <Marker position={[c.location_lat, c.location_lng]}>
-                  <Popup>
-                    <div style={{ padding: '4px 0', minWidth: 200 }}>
-                      <h3 style={{ fontSize: 16, margin: '0 0 8px', color: 'var(--color-primary-dark)' }}>{c.name}</h3>
-                      <p style={{ margin: '0 0 12px', fontSize: 12, color: '#666' }}>{c.address}</p>
-                      
-                      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-                        <span className="badge badge-primary">👥 {c.current_queue}</span>
-                        <span className="badge badge-warning">⏱️ ~{c.estimated_wait_minutes}m</span>
+        <div className="map-layout">
+          <div className="map-list">
+            {list.length === 0 && <EmptyState icon={MapPin} title={t('common.no_data')} />}
+            {list.slice(0, limit).map((c) => {
+              const l = load3(c);
+              return (
+                <button key={c.id} type="button" className="map-item" aria-pressed={picked?.id === c.id} onClick={() => setPicked(c)}>
+                  <strong>{mandiName(c.name, t)}</strong><small>{c.km !== undefined && <b className="km">{kmText(c.km, t)}</b>} {c.district}, {c.state}</small>
+                  <span className="row" style={{ gap: 8 }}><i style={{ width: 12, height: 12, borderRadius: '50%', background: l.color }} /> {t(l.label)}, ~{c.estimated_wait_minutes} {t('queue.min')}</span>
+                </button>
+              );
+            })}
+            {list.length > limit && <button type="button" className="btn btn-secondary" onClick={() => setLimit(limit + 20)}>{t('x.show_more')}</button>}
+          </div>
+          <div className="card map-box">
+            <MapContainer center={INDIA} zoom={5} preferCanvas>
+              <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' />
+              <FlyTo center={picked} />
+              <ShowMe place={place} />
+              {place?.gps && place.accuracy > 100 && <Circle center={[place.lat, place.lng]} radius={place.accuracy} interactive={false} pathOptions={{ color: '#1E63B5', weight: 1, fillOpacity: 0.1 }} />}
+              {place && <CircleMarker center={[place.lat, place.lng]} radius={9} pathOptions={{ color: '#fff', weight: 3, fillColor: '#1E63B5', fillOpacity: 1 }}><Tooltip permanent direction="top" offset={[0, -10]}>{place.gps ? t('near.you') : place.name}</Tooltip></CircleMarker>}
+              {list.map((c) => {
+                const l = load3(c);
+                return (
+                  <CircleMarker key={c.id} center={[c.location_lat, c.location_lng]} radius={picked?.id === c.id ? 14 : 9} pathOptions={{ color: '#FFFDF7', weight: 2, fillColor: l.color, fillOpacity: 0.95 }} eventHandlers={{ click: () => setPicked(c) }}>
+                    <Popup>
+                      <div className="map-pop">
+                        <h3>{mandiName(c.name, t)}</h3><p>{c.address}{c.km !== undefined && `, ${kmText(c.km, t)}`}</p>
+                        <p><strong>{t(l.label)}</strong>, {c.current_queue} {t('queue.in_queue')}, ~{c.estimated_wait_minutes} {t('queue.min')}</p>
+                        <p>{(c.crops_accepted || []).map((x) => cropName(x, t)).join(', ')}</p>
+                        <Link to="/book" state={{ centerId: c.id }} className="btn btn-primary btn-sm"><CalendarPlus size={18} aria-hidden /> {t('navx.book')}</Link>
+                        <Link to={`/queue/${c.id}`} className="btn btn-secondary btn-sm"><ListOrdered size={18} aria-hidden /> {t('nav.queue')}</Link>
+                        <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${c.address}, ${c.state}`)}`} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm"><Navigation size={18} aria-hidden /> {t('map.directions')}</a>
                       </div>
-                      
-                      <div style={{ marginBottom: 16 }}>
-                        <div style={{ fontSize: 11, color: '#666', marginBottom: 4 }}>{t('map.crops')}</div>
-                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                          {(c.crops_accepted || []).slice(0, 3).map((crop, i) => (
-                            <span key={i} className="crop-tag" style={{ fontSize: 10 }}>{crop}</span>
-                          ))}
-                          {(c.crops_accepted || []).length > 3 && <span className="crop-tag" style={{ fontSize: 10 }}>+{(c.crops_accepted || []).length - 3}</span>}
-                        </div>
-                      </div>
-                      
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <Link to={`/queue/${c.id}`} className="btn btn-primary btn-sm" style={{ flex: 1, padding: '6px 12px', minHeight: 'auto', textAlign: 'center' }}>
-                          📍 {t('map.view_details')}
-                        </Link>
-                        <a 
-                          href={`https://www.google.com/maps/dir/?api=1&destination=${c.location_lat},${c.location_lng}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn btn-outline btn-sm"
-                          style={{ flex: 1, padding: '6px 12px', minHeight: 'auto', textAlign: 'center' }}
-                        >
-                          🗺️ Directions
-                        </a>
-                      </div>
-                    </div>
-                  </Popup>
-                </Marker>
-                </div>
-              ))}
+                    </Popup>
+                  </CircleMarker>
+                );
+              })}
             </MapContainer>
           </div>
         </div>
+        <div className="map-legend">{[['#1F7A4D', 'map.quiet'], ['#D98200', 'map.medium'], ['#B3261E', 'map.busy']].map(([c, k]) => <span key={k}><i style={{ background: c }} />{t(k)}</span>)}</div>
+        <p className="muted small">{t('x.estimate_note')} {t('map.approx')}</p>
       </div>
     </div>
   );

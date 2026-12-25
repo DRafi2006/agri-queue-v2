@@ -1,23 +1,18 @@
-.queue-header { margin-bottom: 16px; }
-
-.my-position { margin-bottom: 16px; border: 2px solid var(--color-primary-lighter); }
-
-.position-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 16px; }
-.position-card { background: var(--color-border-light); border-radius: var(--radius-md); padding: 16px; text-align: center; }
-.position-card.highlight { background: var(--color-accent-bg); }
-.pos-label { display: block; font-size: var(--font-size-xs); color: var(--color-text-secondary); margin-bottom: 4px; }
-.pos-value { display: block; font-size: var(--font-size-2xl); font-weight: 800; color: var(--color-primary); }
-.pos-value small { font-size: var(--font-size-sm); font-weight: 400; }
-
-.queue-row {
-  display: flex; align-items: center; gap: 12px; padding: 14px 20px;
-  border-bottom: 1px solid var(--color-border-light); transition: background 0.2s;
-}
-.queue-row:hover { background: rgba(45, 106, 79, 0.03); }
-.queue-row.serving { background: var(--color-success-bg); }
-.queue-pos { font-weight: 700; font-size: var(--font-size-base); min-width: 32px; color: var(--color-primary); }
-.queue-name { flex: 1; font-weight: 500; }
-
-@media (max-width: 480px) {
-  .position-grid { grid-template-columns: 1fr; }
-}
+.queue-page { max-width: 860px; display: grid; gap: 20px; } .queue-page .page-head { margin-bottom: 4px; }
+.turning { animation: spin 1s linear infinite; }
+.my-queue { padding: 30px; border-radius: var(--radius-2xl); background: var(--forest-800); color: #fff; box-shadow: var(--shadow-lg); overflow: hidden; }
+.my-queue.in_progress { background: var(--marigold); color: var(--forest-900); }
+.my-top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 18px 48px; } .my-top .btn { margin-left: auto; } .in_progress .my-top .btn { background: var(--forest-800); color: #fff; }
+.my-top p { font-size: 1.1rem; } .my-top h2 { color: inherit; } .big-num { font-size: 4.6rem; line-height: .95; font-stretch: 84%; } .big-num small { font-size: 1.3rem; } .big-line { font-size: 2.2rem; max-width: 16ch; }
+.road { position: relative; display: flex; align-items: flex-end; gap: 6px; margin: 26px -30px 0; padding: 26px 30px 20px 74px; background: linear-gradient(transparent 60%, #2B5A41 60%); border-bottom: 4px dashed rgba(255, 255, 255, .3); }
+.road svg { width: 17%; min-width: 54px; height: auto; } .road-gate { position: absolute; left: 14px; bottom: 16px; writing-mode: vertical-rl; rotate: 180deg; padding: 12px 6px; border-radius: 8px; background: var(--marigold); color: var(--forest-900); font-weight: 700; line-height: 1.1; }
+.road-you { width: 24%; min-width: 84px; text-align: center; } .road-you svg { width: 100%; } .road-you b { display: inline-block; margin-bottom: 4px; padding: 2px 14px; border-radius: 99px; background: #fff; color: var(--forest-800); animation: bob 3s ease-in-out infinite; } .road-more { padding-bottom: 14px; font-weight: 700; }
+.progress { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 28px; text-align: center; font-weight: 600; line-height: 1.25; }
+.progress li { display: grid; justify-items: center; gap: 8px; opacity: .7; } .progress li span { position: relative; width: 26px; height: 26px; border-radius: 50%; background: #45705B; border: 4px solid var(--forest-800); } .progress .done, .progress .now { opacity: 1; } .progress .done span { background: var(--leaf); } .progress .now span { background: var(--marigold); box-shadow: 0 0 0 4px rgba(245, 174, 43, .3); }
+.in_progress .progress li span { border-color: var(--marigold); } .in_progress .progress .now span { background: var(--forest-800); }
+.progress-track { position: absolute; top: 11px; left: 12.5%; right: 12.5%; height: 4px; background: #45705B; } .progress-track i { display: block; height: 100%; background: var(--leaf); transform-origin: left; transition: transform .9s var(--ease); }
+.my-note { margin-top: 20px; opacity: .9; }
+.queue-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; padding: 22px 24px 14px; } .queue-head h2 { font-size: 1.4rem; } .queue-head dl { display: flex; gap: 26px; } .queue-head div { display: flex; flex-direction: column-reverse; } .queue-head dd { font-size: 1.7rem; font-weight: 750; line-height: 1; } .queue-head dt { font-size: .95rem; color: var(--color-text-secondary); }
+.queue-list li { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-top: 1px solid var(--color-border-light); } .queue-list li > b { font-size: 1.4rem; min-width: 34px; } .queue-list li > span:nth-child(2) { flex: 1; display: grid; line-height: 1.3; } .queue-list small { color: var(--color-text-secondary); font-size: .95rem; } .queue-list .me { background: var(--marigold-soft); }
+.queue-stamp { display: flex; align-items: center; gap: 12px; padding: 16px 24px; border-top: 1px solid var(--color-border-light); }
+@media (max-width: 599px) { .my-queue { padding: 24px 20px; border-radius: var(--radius-xl); } .my-top { gap: 18px 32px; } .my-top .btn { width: 100%; } .big-num { font-size: 3.6rem; } .road { margin-inline: -20px; padding-right: 12px; padding-left: 56px; } .progress { font-size: .92rem; } }

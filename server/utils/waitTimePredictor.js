@@ -4,6 +4,8 @@
  * to estimate wait time for a farmer in the queue.
  */
 
+const { indiaHour } = require('./indiaDate');
+
 function predictWaitTime(queuePosition, avgProcessingMinutes, activeCounters, timeOfDay) {
   if (queuePosition <= 0) {
     return { estimatedMinutes: 0, confidenceLow: 0, confidenceHigh: 0, confidence: 'high' };
@@ -14,7 +16,7 @@ function predictWaitTime(queuePosition, avgProcessingMinutes, activeCounters, ti
 
   // Time-of-day factor: mornings are faster (farmers arrive early), midday slows down
   let timeOfDayFactor = 1.0;
-  const hour = typeof timeOfDay === 'number' ? timeOfDay : new Date().getHours();
+  const hour = typeof timeOfDay === 'number' ? timeOfDay : indiaHour();
   
   if (hour >= 6 && hour < 9) {
     timeOfDayFactor = 0.85;  // Early morning: faster processing

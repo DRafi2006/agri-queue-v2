@@ -1,3 +1,5 @@
+throw new Error('Not in use any more: it would add mandis at random positions to seed.js.');
+
 const fs = require('fs');
 
 const rawData = `

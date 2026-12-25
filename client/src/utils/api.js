@@ -21,7 +21,8 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    // A wrong login code is also a 401: the login page shows that itself.
+    if (error.response?.status === 401 && !error.config?.url?.startsWith('/auth/')) {
       localStorage.removeItem('agriqueue_token');
       localStorage.removeItem('agriqueue_farmer');
       window.location.href = '/login';

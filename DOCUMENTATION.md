@@ -1,7 +1,7 @@
 # AgriQueue — Project & Technical Documentation
 
-- **Live Production URL:** https://agri-queue-ruby.vercel.app
-- **GitHub Repository:** https://github.com/DRafi2006/agri-queue
+- **Earlier version, live:** https://agri-queue-ruby.vercel.app
+- **GitHub Repository:** https://github.com/DRafi2006/agri-queue-v2
 - **Installation Guide:** [INSTALLATION.md](INSTALLATION.md)
 
 ---
@@ -31,7 +31,7 @@ flowchart LR
     API -->|"Primary if DB_HOST reachable"| MySQL["MySQL 8 Database"]
     API -->|"Automatic Fallback / Vercel /tmp"| SQLite["SQLite via sql.js WASM"]
     API --> AI["Groq SDK (Primary) / Gemini (Fallback)"]
-    API --> SMS["Twilio SMS (Optional, Demo OTP Fallback)"]
+    API --> SMS["Twilio Verify (login codes) and WhatsApp"]
     Frontend --> Maps["Leaflet Map Tiles"]
     Frontend --> Reels["Local MP4 + YouTube Embeds + Mixkit CDN"]
     Frontend --> Voice["Vapi Web SDK (Optional)"]
@@ -53,7 +53,7 @@ flowchart LR
 ## 3. Project Structure
 
 ```text
-Agri-Queue-main/
+agri-queue-v2/
 ├── api/
 │   └── index.js                 # Vercel serverless entry wrapping server/index.js
 ├── client/                      # React 19 + Vite 8 frontend (PWA)
@@ -62,7 +62,7 @@ Agri-Queue-main/
 │   │   ├── locales/             # i18next translations (en, hi, kn, mr, or, ta, te)
 │   │   └── reels/               # 8 bundled local MP4 farming reels
 │   ├── src/
-│   │   ├── components/          # Navbar, Sidebar, VoiceBot, AISpeakingAgent
+│   │   ├── components/          # Shared parts of the screens
 │   │   ├── context/             # AuthContext (JWT & farmer profile state)
 │   │   ├── data/                # Static schemes fallback data
 │   │   ├── pages/               # 20 route pages (Dashboard, SlotBooking, KrishiReels, etc.)
@@ -97,14 +97,16 @@ Agri-Queue-main/
 ### 4.1 Authentication & OTP (`authController.js`, `middleware/auth.js`)
 - Supports login via **mobile number**, **farmer ID** (`FRM...`), or **Aadhaar** (stored as a bcrypt hash, never plaintext).
 - New mobile numbers are auto-registered with a generated `FRM...` ID.
-- OTPs are stored in an in-memory `Map` with a 5-minute TTL and automatic 60-second cleanup interval.
-- **SMS delivery:** Uses Twilio when `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` are set; otherwise runs in demo mode and returns `demo_otp` in the JSON response.
+- With `TWILIO_VERIFY_SERVICE_SID`, Twilio makes, texts and checks the code. Otherwise codes live for 5 minutes in the `login_codes` table, as a keyed hash.
+- **SMS delivery:** Uses Twilio Verify, or plain Twilio texts when only `TWILIO_PHONE_NUMBER` is set; codes are never returned or logged for real numbers. `demo_otp` is returned only for numbers in `DEMO_MOBILES`, or for any number with `DEMO_LOGIN=true` outside production. With neither, login answers 503.
+- **Limits:** 5 wrong attempts per code, one code per 30 seconds and 5 per hour for each number, 30 requests per 15 minutes per address. The farmer account is created only after the code is verified.
 - Verified logins issue a 7-day **JWT**, validated by `authMiddleware` / `optionalAuth` on the backend and attached automatically by Axios request interceptors in `client/src/utils/api.js`.
 
 ### 4.2 Smart Queue, Slot Booking & QR Tokens
 - **Procurement Centers (`centerController.js`):** 180 pre-seeded centers across multiple Indian states with coordinates, slot capacities, operating hours, accepted crops, active counters, and average processing time.
-- **Bookings & Queue Tracking (`bookingController.js`, `queueController.js`):** Creates bookings, assigns queue positions, and computes wait times using `utils/waitTimePredictor.js`.
-- **QR Tokens (`tokenController.js`, `utils/tokenGenerator.js`):** Generates unique `AQ-xxxx` codes and QR payloads for entry scanning. Scanning updates token status and writes an entry to `audit_logs`.
+- **Bookings & Queue Tracking (`bookingController.js`, `queueController.js`):** Creates bookings after checking the day, time, crop and free places by the clock in India (`utils/slots.js`). The line runs by slot, then by booking order (`services/queueService.js`). Waits are estimates from `utils/waitTimePredictor.js`.
+- **QR Tokens (`tokenController.js`, `utils/tokenGenerator.js`):** Generates unique `AQ-xxxx` codes and QR payloads for entry scanning. Scanning works on the day of the visit, updates token status and writes an entry to `audit_logs`.
+- **Messages (`services/notify.js`, `services/whatsappService.js`):** Each event is told once, in the app and on WhatsApp, in the farmer's language. WhatsApp goes only to farmers who switched it on and to mandis with a registered number. `message_log` keeps the delivery status.
 
 ### 4.3 Marketplace, Payments & Transport
 - **Seeds Catalog (`seedController.js`):** 18 pre-seeded crop seed varieties with organic/bestseller badges, ratings, stock, MRP, and discounted price. Supports multi-item orders and direct `buy-now` checkout.
@@ -139,22 +141,28 @@ Base URL:
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/health` | Public | Server health status & version |
-| `POST` | `/api/auth/login` | Public | Request OTP (auto-creates farmer for new mobile) |
-| `POST` | `/api/auth/verify-otp` | Public | Verify OTP and receive 7-day JWT + profile |
-| `GET` | `/api/farmers/:id/profile` | JWT | Fetch farmer profile |
+| `GET` | `/api/health` | Public | Server health, version, and which services are set up |
+| `POST` | `/api/auth/login` | Public | Request OTP |
+| `POST` | `/api/auth/verify-otp` | Public | Verify OTP (creates the farmer for a new mobile) and receive 7-day JWT + profile |
+| `GET` | `/api/farmers/:id/profile` | JWT (own) | Fetch farmer profile |
 | `PUT` | `/api/farmers/:id/profile` | JWT | Update farmer profile |
 | `GET` | `/api/centers` | Optional | List all procurement centers |
-| `GET` | `/api/centers/:id/status` | Optional | Live slot/queue status for a center |
+| `GET` | `/api/centers/:id/status` | Optional | Today's queue, and the slots of `?date=YYYY-MM-DD` (default today) |
+| `PUT` | `/api/centers/:id/whatsapp` | `x-staff-key` | Set or remove a mandi's WhatsApp number |
 | `POST` | `/api/bookings` | JWT | Create a procurement slot booking & token |
 | `GET` | `/api/bookings` | JWT | List authenticated farmer's bookings |
-| `GET` | `/api/bookings/:id` | JWT | Get booking details by ID |
+| `GET` | `/api/bookings/:id` | JWT (own) | Get booking details by ID |
 | `DELETE` | `/api/bookings/:id/cancel` | JWT | Cancel a booking |
 | `GET` | `/api/queue/:centerId/status` | Optional | Current queue summary for a center |
-| `GET` | `/api/queue/:centerId/position/:farmerId` | Optional | Farmer's live queue position & ETA |
-| `GET` | `/api/tokens/:id` | Optional | Get token & QR data |
-| `POST` | `/api/tokens/:id/scan` | Public | Staff counter scan to verify/use token |
-| `GET` | `/api/market-prices` | Public | List mandi prices & MSP records |
+| `GET` | `/api/queue/:centerId/position/:farmerId` | JWT (own) | Farmer's live queue position & ETA |
+| `GET` | `/api/tokens/:id` | Optional | Token by code, without farmer details. Its owner gets everything, also by number |
+| `GET` | `/api/queue/:centerId/staff` | `x-staff-key` | Today's line with names, crops and token codes, for the staff page |
+| `POST` | `/api/tokens/:code/scan` | `x-staff-key` | Staff counter scan to verify/use token (needs `STAFF_SCAN_KEY`). Optional body `{"center_id": 1}` refuses tokens of another mandi |
+| `POST` | `/api/tokens/:code/complete` | `x-staff-key` | Finish the visit, so the line moves up |
+| `GET`, `PUT` | `/api/whatsapp/me` | JWT | The farmer's own choice about WhatsApp messages |
+| `POST` | `/api/whatsapp/incoming`, `/api/whatsapp/status` | Twilio signature | Replies and delivery reports |
+| `GET` | `/api/market-prices` | Public | Today's government mandi prices (Agmarknet) with MSP. Filters: `state`, `district` (listed first), `crop`, `mandi`, `limit`. Empty without `DATA_GOV_API_KEY` |
+| `GET` | `/api/market-prices/info` | Public | Whether live prices are connected, their date, the states and crops in them, and the MSP list |
 | `GET` | `/api/market-prices/:crop` | Public | Filter market prices by crop name |
 | `GET` | `/api/schemes` | Public | List government agricultural schemes |
 | `POST` | `/api/schemes/chat` | Optional | Ask AI assistant about government schemes |
@@ -171,9 +179,9 @@ Base URL:
 | `GET` | `/api/payments/:id` | JWT | Fetch payment details & line items |
 | `POST` | `/api/payments/:id/pay` | JWT | Complete a pending payment |
 | `POST` | `/api/payments/:id/cancel` | JWT | Cancel a pending payment |
-| `POST` | `/api/transport/book` | Public* | Book farm-to-mandi transport |
-| `GET` | `/api/transport/my-bookings` | Public* | List transport bookings |
-| `POST` | `/api/doctor/analyze` | Public* | AI Crop Doctor analysis (Groq/Gemini) |
+| `POST` | `/api/transport/book` | JWT | Book farm-to-mandi transport |
+| `GET` | `/api/transport/my-bookings` | JWT | List transport bookings |
+| `POST` | `/api/doctor/analyze` | Public* | Photo check by a Groq or Gemini vision model, in the farmer's language. 503 when no model answered |
 | `POST` | `/api/ai-agent/chat` | Public* | Conversational AgriQueue AI assistant |
 
 *\*Endpoints currently open for demo purposes; add `authMiddleware` before restricting to signed-in users in production.*
@@ -190,8 +198,11 @@ All 13 tables are maintained identically for both **MySQL** and **SQLite (`sql.j
 | `procurement_centers` | Mandi locations (lat/lng), capacities, hours, accepted crops, counters |
 | `bookings` | Scheduled procurement slots, crop, quantity, queue position, status |
 | `tokens` | Unique `AQ-xxxx` queue token codes, QR payloads, scan timestamps |
-| `notifications` | In-app/SMS/WhatsApp notification records and read state |
-| `market_prices` | Mandi prices, MSP, trend indicators, multilingual crop names |
+| `notifications` | In-app notifications and read state |
+| `login_codes` | Login codes that are waiting, hashed |
+| `message_log` | One row per booking, receiver and event, with the WhatsApp delivery status |
+| `price_days` | Government mandi prices of the last 14 days, one row per day |
+| `market_prices` | Old sample prices. Not used any more |
 | `schemes` | Government schemes with English/Hindi/Telugu descriptions & documents |
 | `audit_logs` | Audit trail for logins, bookings, and token scans |
 | `seeds` | Marketplace catalog (18 default items) |
@@ -216,8 +227,7 @@ All 13 tables are maintained identically for both **MySQL** and **SQLite (`sql.j
 ## 8. Future Roadmap
 
 - Persistent managed MySQL / PostgreSQL instance for permanent cloud storage across Vercel cold starts.
-- Role-based staff dashboard for mandi operators with live webcam QR scanning and counter dispatch.
+- Separate logins for each mandi's staff. The staff page at `/staff` uses one shared key for all mandis.
 - Real-time WebSocket / SSE queue updates without polling.
-- SMS & WhatsApp alerts using verified Twilio templates.
 - Option to toggle between local audio reels, Telugu audio reels, and visual B-roll in Krishi Reels.
 - Automated unit/integration tests and CI workflow via GitHub Actions.

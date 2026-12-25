@@ -12,8 +12,7 @@ export function AuthProvider({ children }) {
     const savedToken = localStorage.getItem('agriqueue_token');
     const savedFarmer = localStorage.getItem('agriqueue_farmer');
     if (savedToken && savedFarmer) {
-      setToken(savedToken);
-      setFarmer(JSON.parse(savedFarmer));
+      try { setFarmer(JSON.parse(savedFarmer)); setToken(savedToken); } catch { localStorage.removeItem('agriqueue_farmer'); }
     }
     setLoading(false);
   }, []);
@@ -39,6 +38,9 @@ export function AuthProvider({ children }) {
     setFarmer(null);
     localStorage.removeItem('agriqueue_token');
     localStorage.removeItem('agriqueue_farmer');
+    sessionStorage.removeItem('agriqueue_booking_draft');
+    // Shared phones are common: never leave one farmer's offline tokens behind for the next.
+    window.caches?.delete('api-cache');
   };
 
   const updateFarmer = (data) => {
@@ -46,8 +48,16 @@ export function AuthProvider({ children }) {
     localStorage.setItem('agriqueue_farmer', JSON.stringify(data));
   };
 
+  /** Changes one or two fields without undoing a change made a moment earlier. */
+  const patchFarmer = (patch) => setFarmer((old) => {
+    if (!old) return old;
+    const data = { ...old, ...patch };
+    localStorage.setItem('agriqueue_farmer', JSON.stringify(data));
+    return data;
+  });
+
   return (
-    <AuthContext.Provider value={{ farmer, token, loading, login, verifyOtp, logout, updateFarmer, isAuthenticated: !!token }}>
+    <AuthContext.Provider value={{ farmer, token, loading, login, verifyOtp, logout, updateFarmer, patchFarmer, isAuthenticated: !!token }}>
       {children}
     </AuthContext.Provider>
   );

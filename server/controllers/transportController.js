@@ -1,16 +1,19 @@
 const { prepareRun, prepareAll } = require('../db');
+const { indiaClock, isDay } = require('../utils/indiaDate');
 
 const bookTransport = async (req, res) => {
   try {
     const { vehicle_name, pickup_location, drop_location, booking_date } = req.body;
     
-    // Simulate getting the farmer ID from auth middleware if it existed.
-    // The current system uses local storage 'agriqueue_farmer' mostly, 
-    // but we can default to farmer ID 1 for now if no auth middleware is passed.
-    const farmerId = req.user?.id || 1; 
+    const farmerId = req.farmer.id;
 
     if (!vehicle_name || !pickup_location || !drop_location || !booking_date) {
       return res.status(400).json({ error: 'All fields are required' });
+    }
+    // The time on the clock in India, as the farmer picked it.
+    const [day, time] = String(booking_date).split('T');
+    if (!isDay(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time || '') || booking_date <= indiaClock()) {
+      return res.status(400).json({ error: 'Choose a day and time that is still to come.', code: 'bad_date' });
     }
 
     const result = await prepareRun(
@@ -31,7 +34,7 @@ const bookTransport = async (req, res) => {
 
 const getMyBookings = async (req, res) => {
   try {
-    const farmerId = req.user?.id || 1; 
+    const farmerId = req.farmer.id;
     const bookings = await prepareAll(
       `SELECT * FROM transport_bookings WHERE farmer_id = ? ORDER BY booking_date DESC`,
       [farmerId]

@@ -1,0 +1,4 @@
+.token-layout { display: grid; grid-template-columns: 1fr minmax(0, 460px); gap: 48px; align-items: start; }
+.token-actions { display: flex; flex-wrap: wrap; gap: 12px; } .token-actions .btn-lg { width: 100%; max-width: 440px; }
+@media (max-width: 899px) { .token-layout { display: flex; flex-direction: column; gap: 20px; align-items: stretch; } .token-layout > div:first-child { display: contents; } .token-layout .ticket-slot { order: 1; } .token-actions { order: 2; } .token-actions .btn { flex: 1 1 46%; padding-inline: 14px; } .token-layout .page-head { margin-bottom: 0; } }
+@media print { .page-head, .token-layout > div:first-child { display: none; } .token-layout { display: block; } .ticket { filter: none; border: 1px solid #999; print-color-adjust: exact; } }

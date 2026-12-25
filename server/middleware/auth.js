@@ -1,37 +1,50 @@
 const jwt = require('jsonwebtoken');
+const { prepareGet } = require('../db');
+const { JWT_SECRET, safeEqual } = require('../utils/security');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'agriqueue-secret-key-2025';
+/** The signed-in farmer, or null. */
+async function readFarmer(req) {
+  const [scheme, token] = (req.headers.authorization || '').split(' ');
+  if (scheme !== 'Bearer' || !token) return null;
 
-function authMiddleware(req, res, next) {
-  const authHeader = req.headers.authorization;
-  
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Access denied. No token provided.' });
-  }
-
-  const token = authHeader.split(' ')[1];
-  
+  let decoded;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    req.farmer = decoded;
+    decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+  } catch {
+    return null;
+  }
+  // Ids start again when a temporary database is reset, so an old login must not open a new farmer's account.
+  const farmer = await prepareGet('SELECT id, mobile FROM farmers WHERE id = ?', [decoded.id ?? null]);
+  return farmer && String(farmer.mobile) === String(decoded.mobile) ? { ...decoded, id: farmer.id } : null;
+}
+
+async function authMiddleware(req, res, next) {
+  try {
+    if (!req.headers.authorization) return res.status(401).json({ error: 'Access denied. No token provided.' });
+    req.farmer = await readFarmer(req);
+    if (!req.farmer) return res.status(401).json({ error: 'Invalid or expired token.' });
     next();
   } catch (err) {
-    return res.status(401).json({ error: 'Invalid or expired token.' });
+    next(err);
   }
 }
 
-function optionalAuth(req, res, next) {
-  const authHeader = req.headers.authorization;
-  
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    try {
-      const token = authHeader.split(' ')[1];
-      req.farmer = jwt.verify(token, JWT_SECRET);
-    } catch (err) {
-      // Token invalid, continue without auth
-    }
+async function optionalAuth(req, res, next) {
+  try {
+    const farmer = await readFarmer(req);
+    if (farmer) req.farmer = farmer;
+    next();
+  } catch (err) {
+    next(err);
   }
+}
+
+/** Mandi staff send the key from STAFF_SCAN_KEY. Without that setting nobody can scan. */
+function staffOnly(req, res, next) {
+  const key = process.env.STAFF_SCAN_KEY || '';
+  if (key.length < 16) return res.status(503).json({ error: 'Token scanning is not set up on this server.' });
+  if (!safeEqual(req.headers['x-staff-key'] || '', key)) return res.status(401).json({ error: 'Staff key required.' });
   next();
 }
 
-module.exports = { authMiddleware, optionalAuth, JWT_SECRET };
+module.exports = { authMiddleware, optionalAuth, staffOnly };

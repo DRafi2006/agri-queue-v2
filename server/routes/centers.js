@@ -1,9 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const centerController = require('../controllers/centerController');
-const { optionalAuth } = require('../middleware/auth');
+const wrap = require('../utils/wrap');
+const { optionalAuth, staffOnly } = require('../middleware/auth');
 
-router.get('/', optionalAuth, centerController.getAll);
-router.get('/:id/status', optionalAuth, centerController.getStatus);
+router.get('/', optionalAuth, wrap(centerController.getAll));
+router.get('/:id/status', optionalAuth, wrap(centerController.getStatus));
+router.put('/:id/whatsapp', staffOnly, wrap(centerController.setWhatsApp));
 
 module.exports = router;

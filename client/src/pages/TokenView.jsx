@@ -1,94 +1,115 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useParams, Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
+import { ListOrdered, Printer, Share2, Trash2, Truck, Volume2, VolumeX } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import api from '../utils/api';
+import { cropName, dayOf, formatDate, formatTime, isoDay, mandiName } from '../utils/format';
+import { EmptyState, ErrorState, Modal, PageHeader, PageSkeleton, useToast } from '../components/ui';
+import { LANGUAGES } from '../components/navConfig';
+import TokenTicket from '../components/TokenTicket';
+import './TokenView.css';
+
+/** Reads the slip aloud, but only offers it when the phone has a voice for the chosen language. */
+function ReadAloud({ text }) {
+  const { t, i18n } = useTranslation();
+  const [voices, setVoices] = useState([]);
+  const [on, setOn] = useState(false);
+  const synth = window.speechSynthesis;
+  useEffect(() => {
+    if (!synth) return undefined;
+    const update = () => setVoices(synth.getVoices());
+    update();
+    synth.addEventListener?.('voiceschanged', update);
+    return () => { synth.removeEventListener?.('voiceschanged', update); synth.cancel(); };
+  }, [synth]);
+  const voice = voices.find((v) => v.lang.toLowerCase().startsWith(i18n.resolvedLanguage || 'en'));
+  if (!voice) return null;
+  const toggle = () => {
+    synth.cancel();
+    if (on) { setOn(false); return; }
+    const u = new SpeechSynthesisUtterance(text);
+    u.voice = voice;
+    u.lang = LANGUAGES.find((l) => l.code === i18n.resolvedLanguage)?.speech || voice.lang;
+    u.rate = 0.9;
+    u.onend = () => setOn(false);
+    u.onerror = () => setOn(false);
+    setOn(true);
+    synth.speak(u);
+  };
+  return <button type="button" className="btn btn-secondary" onClick={toggle}>{on ? <VolumeX aria-hidden /> : <Volume2 aria-hidden />} {t(on ? 'voice.stop' : 'ticket.listen')}</button>;
+}
 
 export default function TokenView() {
   const { t } = useTranslation();
   const { id } = useParams();
+  const { farmer } = useAuth();
+  const toast = useToast();
   const [booking, setBooking] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState('loading');
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    api.get(`/bookings/${id}`).then(res => { setBooking(res.data); setLoading(false); }).catch(() => setLoading(false));
+  const load = useCallback(() => {
+    setState('loading');
+    api.get(`/bookings/${id}`).then((r) => { setBooking(r.data); setState('ok'); }).catch((e) => setState(e.response?.status === 404 ? 'missing' : 'failed'));
   }, [id]);
+  useEffect(load, [load]);
 
-  if (loading) return <div className="loading-page"><div className="spinner" /><p>{t('common.loading')}</p></div>;
-  if (!booking) return <div className="loading-page"><p>❌ Booking not found</p></div>;
+  if (state === 'loading') return <PageSkeleton />;
+  if (state === 'failed') return <div className="page"><div className="container"><ErrorState onRetry={load} /></div></div>;
+  if (state === 'missing') return <div className="page"><div className="container"><EmptyState as="h1" title={t('ticket.missing')}><Link to="/dashboard" className="btn btn-primary">{t('nav.dashboard')}</Link></EmptyState></div></div>;
 
-  const statusColor = { booked: '#2563EB', queued: '#D97706', in_progress: '#059669', completed: '#059669', cancelled: '#DC2626' };
+  const active = ['booked', 'queued'].includes(booking.status) && dayOf(booking.slot_date) >= isoDay();
+  const today = dayOf(booking.slot_date) === isoDay();
+  const mine = booking.farmer_id === farmer?.id;
+  const spoken = [t('token.title'), mandiName(booking.center_name, t), formatDate(booking.slot_date, { weekday: 'long', day: 'numeric', month: 'long' }), formatTime(booking.slot_time), cropName(booking.crop_type, t), booking.queue_position ? `${t('queue.your_position')} ${booking.queue_position}` : ''].filter(Boolean).join('. ');
+
+  const share = async () => {
+    const text = `AgriQueue ${booking.token_code}\n${mandiName(booking.center_name, t)}\n${formatDate(booking.slot_date)}, ${formatTime(booking.slot_time)}`;
+    try {
+      if (navigator.share) await navigator.share({ title: t('token.title'), text });
+      else { await navigator.clipboard.writeText(text); toast(t('schemes.copied')); }
+    } catch { /* the farmer closed the share sheet */ }
+  };
+
+  const cancel = async () => {
+    setBusy(true);
+    try {
+      await api.delete(`/bookings/${id}/cancel`);
+      setAsking(false);
+      toast(t('ticket.cancelled'));
+      load();
+    } catch { toast(t('common.error'), true); }
+    setBusy(false);
+  };
 
   return (
     <div className="page">
-      <div className="container" style={{ maxWidth: 560 }}>
-        <div className="card animate-slide-up" style={{ overflow: 'hidden' }}>
-          {/* Token header */}
-          <div style={{ background: `linear-gradient(135deg, var(--color-primary-dark), var(--color-primary))`, color: 'white', padding: '32px 24px', textAlign: 'center' }}>
-            <div style={{ fontSize: 14, opacity: 0.8, marginBottom: 8 }}>🎫 {t('token.title')}</div>
-            <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: 3, fontFamily: "'Courier New', monospace" }}>{booking.token_code || 'N/A'}</div>
-          </div>
-
-          {/* QR Code */}
-          {booking.qr_data && (
-            <div style={{ textAlign: 'center', padding: '24px 24px 0', background: 'white' }}>
-              <img src={booking.qr_data} alt="QR Code" style={{ width: 200, height: 200, margin: '0 auto', borderRadius: 12 }} />
-              <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>Scan at procurement counter</p>
-            </div>
-          )}
-
-          {/* Details */}
-          <div className="card-body">
-            <div style={{ display: 'grid', gap: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--color-border-light)' }}>
-                <span style={{ color: 'var(--color-text-secondary)', fontSize: 14 }}>📍 {t('token.center')}</span>
-                <strong>{booking.center_name ? booking.center_name.replace('Mandi Center', t('dynamic.Mandi Center')).replace('Main Market Yard', t('dynamic.Main Market Yard')) : ''}</strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--color-border-light)' }}>
-                <span style={{ color: 'var(--color-text-secondary)', fontSize: 14 }}>📅 {t('token.date')}</span>
-                <strong>{booking.slot_date}</strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--color-border-light)' }}>
-                <span style={{ color: 'var(--color-text-secondary)', fontSize: 14 }}>⏰ {t('token.time')}</span>
-                <strong>{booking.slot_time}</strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--color-border-light)' }}>
-                <span style={{ color: 'var(--color-text-secondary)', fontSize: 14 }}>📊 {t('token.status')}</span>
-                <span className={`badge ${booking.status === 'completed' ? 'badge-success' : booking.status === 'in_progress' ? 'badge-accent' : booking.status === 'queued' ? 'badge-warning' : 'badge-info'}`}>
-                  {booking.status === 'in_progress' ? t('queue.serving') : booking.status === 'queued' ? t('queue.waiting') : booking.status === 'completed' ? t('queue.status_completed') : t('queue.status_booked')}
-                </span>
-              </div>
-              {booking.queue_position && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--color-border-light)' }}>
-                  <span style={{ color: 'var(--color-text-secondary)', fontSize: 14 }}>🔢 {t('queue.your_position')}</span>
-                  <strong>#{booking.queue_position}</strong>
-                </div>
-              )}
-              {booking.crop_type && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0' }}>
-                  <span style={{ color: 'var(--color-text-secondary)', fontSize: 14 }}>🌾 {t('booking.crop_type')}</span>
-                  <strong>{t(`dynamic.${booking.crop_type}`, booking.crop_type)}</strong>
-                </div>
-              )}
-            </div>
-
-            {/* Wait estimate */}
-            {booking.wait_estimate && (
-              <div style={{ marginTop: 16, padding: 16, background: 'var(--color-accent-bg)', borderRadius: 'var(--radius-md)', textAlign: 'center' }}>
-                <div style={{ fontSize: 12, color: 'var(--color-accent-dark)' }}>⏱️ {t('queue.estimated_wait')}</div>
-                <div style={{ fontSize: 28, fontWeight: 800, color: 'var(--color-accent-dark)' }}>
-                  {booking.wait_estimate.confidenceLow}–{booking.wait_estimate.confidenceHigh} <span style={{ fontSize: 14 }}>{t('queue.minutes')}</span>
-                </div>
-              </div>
-            )}
-
-            {/* Actions */}
-            <div style={{ display: 'flex', gap: 8, marginTop: 20 }}>
-              <Link to={`/queue/${booking.center_id}`} className="btn btn-primary" style={{ flex: 1 }}>📍 {t('dashboard.track_queue')}</Link>
-              <Link to="/dashboard" className="btn btn-secondary" style={{ flex: 1 }}>📊 {t('nav.dashboard')}</Link>
-            </div>
+      <div className="container token-layout">
+        <div>
+          <PageHeader title={t('token.title')} subtitle={t('ticket.sub')} back="/dashboard" />
+          <div className="token-actions no-print">
+            {today && booking.status !== 'cancelled' && <Link to={`/queue/${booking.center_id}`} className="btn btn-accent btn-lg"><ListOrdered aria-hidden /> {t('dashboard.track_queue')}</Link>}
+            <ReadAloud text={spoken} />
+            <button type="button" className="btn btn-secondary" onClick={share}><Share2 aria-hidden /> {t('ticket.share')}</button>
+            <button type="button" className="btn btn-secondary" onClick={() => window.print()}><Printer aria-hidden /> {t('token.print')}</button>
+            {active && <Link to="/transport" className="btn btn-secondary"><Truck aria-hidden /> {t('ticket.need_vehicle')}</Link>}
+            {active && mine && <button type="button" className="btn btn-danger" onClick={() => setAsking(true)}><Trash2 aria-hidden /> {t('ticket.cancel')}</button>}
           </div>
         </div>
+        <TokenTicket token={{
+          code: booking.token_code, status: booking.status, date: booking.slot_date, time: booking.slot_time, mandi: booking.center_name, crop: booking.crop_type,
+          quantity: booking.estimated_quantity, farmer: mine ? farmer.name : null, farmerId: mine ? farmer.farmer_id : null, qr: booking.qr_data, position: booking.queue_position, wait: booking.wait_estimate,
+        }} />
       </div>
+      <Modal open={asking} onClose={() => setAsking(false)} title={t('ticket.cancel_q')}>
+        <p>{t('ticket.cancel_text')}</p>
+        <div className="row wrap" style={{ marginTop: 22 }}>
+          <button type="button" className="btn btn-primary" onClick={() => setAsking(false)}>{t('ticket.keep')}</button>
+          <button type="button" className="btn btn-danger" disabled={busy} onClick={cancel}>{t('ticket.cancel_yes')}</button>
+        </div>
+      </Modal>
     </div>
   );
 }

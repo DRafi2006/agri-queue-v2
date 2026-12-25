@@ -1,178 +1,126 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { m } from 'motion/react';
+import { ArrowRight, CircleAlert, ClipboardPaste, IdCard, Phone, RotateCw, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import api from '../utils/api';
+import { Fields, Foreground, Hills, Sky } from '../components/Scenes';
 import './Login.css';
 
 export default function Login() {
   const { t } = useTranslation();
-  const { login, verifyOtp } = useAuth();
+  const { login, verifyOtp, farmer, updateFarmer } = useAuth();
   const navigate = useNavigate();
-  const [tab, setTab] = useState('mobile');
+  const { state } = useLocation();
+  const [step, setStep] = useState('mobile'); // mobile | otp | name
   const [mobile, setMobile] = useState('');
-  const [farmerId, setFarmerId] = useState('');
-  const [aadhaar, setAadhaar] = useState('');
   const [otp, setOtp] = useState('');
-  const [step, setStep] = useState('input');
+  const [demoOtp, setDemoOtp] = useState('');
+  const [sentTo, setSentTo] = useState('');
+  const [profile, setProfile] = useState({ name: '', village: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-  const [demoOtp, setDemoOtp] = useState('');
-  const [farmerName, setFarmerName] = useState('');
+  const [wait, setWait] = useState(0); // seconds until another code may be asked for
+  useEffect(() => {
+    if (wait <= 0) return undefined;
+    const timer = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
+  const next = state?.from || '/dashboard';
 
-  const handleSendOtp = async (e) => {
-    e.preventDefault();
+  const run = async (work) => {
     setError('');
     setLoading(true);
-    try {
-      if (tab !== 'mobile') {
-        setError('For demo, please use Mobile tab');
-        setLoading(false);
-        return;
-      }
-      if (mobile.length !== 10) {
-        setError('Please enter a valid 10-digit mobile number');
-        setLoading(false);
-        return;
-      }
+    try { await work(); } catch (err) {
+      const { code, error: text } = err.response?.data || {};
+      setError(code ? t(`login.${code}`) : text || t('common.error'));
+    }
+    setLoading(false);
+  };
+
+  const sendOtp = (e) => {
+    e.preventDefault();
+    if (!/^[6-9]\d{9}$/.test(mobile)) { setError(t('login.bad_mobile')); return; }
+    run(async () => {
       const res = await login(mobile);
-      setMessage(res.message || t('login.otp_sent'));
       setDemoOtp(res.demo_otp || '');
-      setFarmerName(res.farmer_name || '');
+      setSentTo(`${mobile.slice(0, 2)}••••••${mobile.slice(-2)}`);
+      setWait(res.demo_otp ? 0 : res.resend_after || 30);
+      setOtp('');
       setStep('otp');
-    } catch (err) {
-      setError(err.response?.data?.error || t('common.error'));
-    }
-    setLoading(false);
+    });
   };
 
-  const handleVerifyOtp = async (e) => {
+  const checkOtp = (e) => {
     e.preventDefault();
-    setError('');
-    setLoading(true);
-    try {
+    run(async () => {
       const res = await verifyOtp(mobile, otp);
-      if (res.success) {
-        navigate('/dashboard');
-      }
-    } catch (err) {
-      setError(err.response?.data?.error || 'Invalid OTP');
-    }
-    setLoading(false);
+      if (!res.success) return;
+      if (res.farmer.name === 'New Farmer') setStep('name');
+      else navigate(next, { replace: true });
+    });
   };
+
+  const saveName = (e) => {
+    e.preventDefault();
+    run(async () => {
+      const res = await api.put(`/farmers/${farmer.id}/profile`, { name: profile.name.trim(), village: profile.village.trim() || undefined });
+      updateFarmer({ ...farmer, ...res.data.farmer });
+      navigate(next, { replace: true });
+    });
+  };
+
+  const alert = error && <p className="note note-error" role="alert"><CircleAlert size={20} aria-hidden /> {error}</p>;
 
   return (
     <div className="login-page">
-      <div className="login-container">
-        <div className="login-left">
-          <div className="login-brand">
-            <span className="login-brand-icon">🌾</span>
-            <h1>{t('login.title')}</h1>
-            <p>{t('login.subtitle')}</p>
-          </div>
-          <div className="login-features">
-            <div className="login-feature"><span>📅</span> {t('landing.feature_booking')}</div>
-            <div className="login-feature"><span>🎫</span> {t('landing.feature_token')}</div>
-            <div className="login-feature"><span>📍</span> {t('landing.feature_queue')}</div>
-            <div className="login-feature"><span>🔒</span> {t('landing.stat_transparent')}</div>
-          </div>
-          <div className="login-illustration">
-            🌾👨‍🌾
-          </div>
-        </div>
-
-        <div className="login-right">
-          <div className="login-card card">
-            <div className="card-body">
-              <div className="login-tabs">
-                {['mobile', 'farmer_id', 'aadhaar'].map(t_tab => (
-                  <button
-                    key={t_tab}
-                    className={`login-tab ${tab === t_tab ? 'active' : ''}`}
-                    onClick={() => { setTab(t_tab); setStep('input'); setError(''); setDemoOtp(''); }}
-                  >
-                    {t_tab === 'mobile' ? '📱' : t_tab === 'farmer_id' ? '🆔' : '🪪'}{' '}
-                    {t(`login.tab_${t_tab}`)}
-                  </button>
-                ))}
-              </div>
-
-              {step === 'input' ? (
-                <form onSubmit={handleSendOtp}>
-                  {tab === 'mobile' && (
-                    <div className="form-group">
-                      <label className="form-label">{t('login.mobile')}</label>
-                      <input
-                        type="tel"
-                        className="form-input"
-                        placeholder={t('login.mobile_placeholder')}
-                        value={mobile}
-                        onChange={(e) => setMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                        required
-                        maxLength={10}
-                      />
-                    </div>
-                  )}
-                  {tab === 'farmer_id' && (
-                    <div className="form-group">
-                      <label className="form-label">{t('login.farmer_id')}</label>
-                      <input type="text" className="form-input" placeholder={t('login.farmer_id_placeholder')} value={farmerId} onChange={(e) => setFarmerId(e.target.value)} required />
-                    </div>
-                  )}
-                  {tab === 'aadhaar' && (
-                    <div className="form-group">
-                      <label className="form-label">{t('login.aadhaar')}</label>
-                      <input type="tel" className="form-input" placeholder={t('login.aadhaar_placeholder')} value={aadhaar} onChange={(e) => setAadhaar(e.target.value.replace(/\D/g, '').slice(0, 12))} required maxLength={12} />
-                    </div>
-                  )}
-                  {error && <div className="login-error">⚠️ {error}</div>}
-                  <button type="submit" className="btn btn-primary btn-block btn-lg" disabled={loading}>
-                    {loading ? <span className="spinner-sm" /> : '📤 ' + t('login.send_otp')}
-                  </button>
-                  {tab === 'mobile' && <p className="demo-hint">📱 Enter your mobile number to receive OTP</p>}
-                  {tab !== 'mobile' && <p className="demo-hint">💡 {t('login.demo_hint')} | Mobile: 9876543210</p>}
-                </form>
-              ) : (
-                <form onSubmit={handleVerifyOtp}>
-                  <div className="otp-success">
-                    {farmerName && <span style={{ display: 'block', marginBottom: 4, fontSize: '1.1rem' }}>👤 {farmerName}</span>}
-                    ✅ {message}
-                  </div>
-                  {demoOtp && (
-                    <div className="otp-demo-box">
-                      <span className="otp-demo-label">🔑 Demo OTP</span>
-                      <span className="otp-demo-code">{demoOtp}</span>
-                    </div>
-                  )}
-                  <div className="form-group">
-                    <label className="form-label">{t('login.enter_otp')}</label>
-                    <input
-                      type="tel"
-                      className="form-input otp-input"
-                      placeholder="000000"
-                      value={otp}
-                      onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      required
-                      maxLength={6}
-                      autoFocus
-                    />
-                  </div>
-                  {error && <div className="login-error">⚠️ {error}</div>}
-                  <button type="submit" className="btn btn-primary btn-block btn-lg" disabled={loading}>
-                    {loading ? <span className="spinner-sm" /> : '✅ ' + t('login.verify_otp')}
-                  </button>
-                  <button type="button" className="btn btn-ghost btn-block" onClick={() => { setStep('input'); setOtp(''); setError(''); setDemoOtp(''); }}>
-                    ← {t('common.back')}
-                  </button>
-                  <button type="button" className="btn btn-sm btn-block" style={{ background: 'none', border: 'none', color: 'var(--color-text-muted)', fontSize: '0.8rem', cursor: 'pointer', marginTop: 4 }} onClick={() => { setOtp(demoOtp); }}>
-                    📋 Tap to auto-fill OTP
-                  </button>
-                </form>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
+      <div className="login-scene" aria-hidden="true"><div><Sky /></div><div><Hills /></div><div><Fields /></div><div><Foreground /></div></div>
+      <m.div key={step} className="login-card" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.4 }}>
+        {step === 'mobile' && (
+          <form onSubmit={sendOtp} className="stack">
+            <div><h1>{t('login.title')}</h1><p className="muted">{t('login.subtitle')}</p></div>
+            <label>
+              <span className="form-label">{t('login.mobile')}</span>
+              <span className="phone-field"><span>+91</span>
+                <input type="tel" inputMode="numeric" autoComplete="tel-national" autoFocus value={mobile} onChange={(e) => setMobile(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="98765 43210" aria-label={t('login.mobile_placeholder')} />
+              </span>
+            </label>
+            {alert}
+            <button type="submit" className="btn btn-accent btn-lg btn-block" disabled={loading}>
+              {loading ? <span className="spinner-sm" /> : <Phone size={22} aria-hidden />} {t('login.send_otp')}
+            </button>
+            <p className="note"><IdCard size={22} aria-hidden /> {t('login.other_soon')}</p>
+          </form>
+        )}
+        {step === 'otp' && (
+          <form onSubmit={checkOtp} className="stack">
+            <div><h1>{t('login.enter_otp')}</h1><p className="muted">{!demoOtp && t('login.otp_sent')} <span className="num">{sentTo}</span></p></div>
+            <input className="form-input otp-input num" type="tel" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} aria-label={t('login.otp_placeholder')} placeholder="••••••" required />
+            {demoOtp && (
+              <button type="button" className="demo-otp" onClick={() => setOtp(demoOtp)}>
+                <span><small>{t('login.demo_mode')}</small><strong className="num">{demoOtp}</strong></span> <span className="row"><ClipboardPaste size={20} aria-hidden /> {t('login.fill')}</span>
+              </button>
+            )}
+            {alert}
+            <button type="submit" className="btn btn-accent btn-lg btn-block" disabled={loading || otp.length < 6}>
+              {loading ? <span className="spinner-sm" /> : null} {t('login.verify_otp')} <ArrowRight className="go" aria-hidden />
+            </button>
+            <button type="button" className="btn btn-secondary btn-block" disabled={loading || wait > 0} onClick={sendOtp}><RotateCw size={20} aria-hidden /> {wait > 0 ? t('login.resend_in', { s: wait }) : t('login.resend')}</button>
+            <button type="button" className="btn btn-ghost btn-block" onClick={() => { setStep('mobile'); setError(''); }}>{t('login.change_number')}</button>
+          </form>
+        )}
+        {step === 'name' && (
+          <form onSubmit={saveName} className="stack">
+            <div><h1>{t('login.name_title')}</h1><p className="muted">{t('login.name_sub')}</p></div>
+            <label><span className="form-label">{t('login.your_name')}</span><input className="form-input" autoComplete="name" autoFocus value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} required /></label>
+            <label><span className="form-label">{t('login.your_village')}</span><input className="form-input" value={profile.village} onChange={(e) => setProfile({ ...profile, village: e.target.value })} /></label>
+            {alert}
+            <button type="submit" className="btn btn-accent btn-lg btn-block" disabled={loading || !profile.name.trim()}><UserRound size={22} aria-hidden /> {t('common.save')}</button>
+            <button type="button" className="btn btn-ghost btn-block" onClick={() => navigate(next, { replace: true })}>{t('x.later')}</button>
+          </form>
+        )}
+      </m.div>
     </div>
   );
 }

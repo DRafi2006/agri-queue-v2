@@ -2,8 +2,8 @@
 
 Complete instructions to install, configure, run locally, build, and deploy **AgriQueue**.
 
-- **Live Demo:** https://agri-queue-ruby.vercel.app
-- **Repository:** https://github.com/DRafi2006/agri-queue
+- **Earlier version, live:** https://agri-queue-ruby.vercel.app
+- **Repository:** https://github.com/DRafi2006/agri-queue-v2
 
 ---
 
@@ -13,7 +13,7 @@ Ensure the following tools are installed on your machine:
 
 | Tool | Minimum Version | Check Command |
 |---|---|---|
-| **Node.js** | `18.x`+ (tested on `22.16.0`) | `node -v` |
+| **Node.js** | `22.12`+ or `20.19`+ (tested on `22.16.0`) | `node -v` |
 | **npm** | `9.x`+ (tested on `10.9.2`) | `npm -v` |
 | **Git** | Any modern version | `git --version` |
 | **MySQL** *(optional)* | `8.x` | `mysql --version` |
@@ -25,8 +25,8 @@ Ensure the following tools are installed on your machine:
 ## 2. Clone the Repository
 
 ```bash
-git clone https://github.com/DRafi2006/agri-queue.git
-cd agri-queue
+git clone https://github.com/DRafi2006/agri-queue-v2.git
+cd agri-queue-v2
 ```
 
 ---
@@ -73,18 +73,30 @@ Copy-Item client\.env.example client\.env
 | `PORT` | No | `5000` | Port for the Express API server |
 | `NODE_ENV` | No | `development` | Runtime mode (`development` or `production`) |
 | `CLIENT_URL` | No | `http://localhost:5173` | Frontend origin used in generated QR token links |
-| `JWT_SECRET` | **Recommended** | demo fallback | Secret key used to sign/verify JWTs. Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `JWT_SECRET` | **Required in production** | random per start (local only) | Secret key used to sign/verify JWTs, 16+ characters. Production refuses logins without it. Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `USE_SQLITE` | No | `false` | Set `true` to use local SQLite (`sql.js`) instead of MySQL. Automatically falls back to SQLite if MySQL is unreachable |
 | `SQLITE_PATH` | No | `server/agriqueue.db` (`/tmp/agriqueue.db` on Vercel) | Custom path for the SQLite database file |
 | `DB_HOST` | MySQL only | `localhost` | MySQL host |
 | `DB_USER` | MySQL only | `root` | MySQL username |
 | `DB_PASSWORD` | MySQL only | `password` | MySQL password |
 | `DB_NAME` | MySQL only | `agriqueue` | MySQL database name |
+| `DB_PORT` | MySQL only | `3306` | MySQL port |
+| `DB_SSL` | MySQL only | off | `true` for an encrypted connection, as most hosted databases need |
+| `SAMPLE_DATA` | No | on locally, off in production | Made-up farmers and visits for trying the app |
 | `GROQ_API_KEY` | Optional | — | Enables Groq AI models for AI Crop Doctor & AI Agent |
 | `GEMINI_API_KEY` | Optional | — | Enables Google Gemini fallback for AI features |
-| `TWILIO_ACCOUNT_SID` | Optional | — | Twilio Account SID for live SMS OTP delivery |
-| `TWILIO_AUTH_TOKEN` | Optional | — | Twilio Auth Token |
-| `TWILIO_PHONE_NUMBER` | Optional | — | Twilio sender phone number |
+| `DATA_GOV_API_KEY` | Optional | — | Today's mandi prices from data.gov.in. Without it the price page shows only the MSP list |
+| `DEMO_LOGIN` | No | off | `true` shows the login code for any number. Local development only; ignored in production |
+| `DEMO_MOBILES` | No | — | Comma-separated shared demo numbers whose code is always shown, e.g. `9876543210`. Never a real farmer's number |
+| `STAFF_SCAN_KEY` | No | — | Key (16+ characters) that mandi staff type on the `/staff` page to scan, call and finish tokens. The page stays closed without it. The live camera needs https |
+| `GROQ_VISION_MODELS`, `GROQ_TEXT_MODELS`, `GEMINI_VISION_MODELS`, `GEMINI_TEXT_MODELS` | No | built in | Comma-separated model names, for when a provider retires one |
+| `TWILIO_ACCOUNT_SID` | For real farmers | — | Twilio account, for login codes and WhatsApp |
+| `TWILIO_AUTH_TOKEN` | For real farmers | — | Twilio Auth Token |
+| `TWILIO_VERIFY_SERVICE_SID` | For real farmers | — | Verify service that texts and checks login codes |
+| `TWILIO_PHONE_NUMBER` | Optional | — | Sends login codes as plain texts when no Verify service is set |
+| `TWILIO_WHATSAPP_NUMBER` | Optional | — | WhatsApp sender. WhatsApp is off without it |
+| `TWILIO_WA_*` | For live WhatsApp | — | Approved template ids, see [Connect the real services](#connect-the-real-services) |
+| `API_PUBLIC_URL` | No | from Vercel or Render | Public https address of the API |
 
 ### Client Environment Variables (`client/.env`)
 
@@ -100,11 +112,10 @@ Copy-Item client\.env.example client\.env
 ### Option A: Zero-Setup SQLite (Recommended for Local & Quick Demos)
 
 1. Set `USE_SQLITE=true` in `server/.env`.
-2. Start the server — AgriQueue automatically creates all 13 tables and seeds demo data on first boot:
+2. Start the server — AgriQueue automatically creates all tables and seeds demo data on first boot:
    - **10** demo farmers
    - **180** procurement centers across India
    - **13** sample bookings with QR tokens
-   - **15** mandi market prices & MSP records
    - **6** government schemes
    - **5** sample notifications
    - **18** marketplace seed items
@@ -140,7 +151,7 @@ npm run client
 ### Verify Local Setup
 - **Frontend:** http://localhost:5173
 - **API Health Check:** http://localhost:5000/api/health
-- **Demo Login:** Enter mobile `9876543210` (or any 10-digit number). When Twilio credentials are blank, the server returns `demo_otp` in the response and displays it for quick testing.
+- **Demo Login:** Enter mobile `9876543210` (or any 10-digit number). With `DEMO_LOGIN=true` in `server/.env` (as in `.env.example`) and no Twilio credentials, the code is shown on screen.
 
 ---
 
@@ -170,11 +181,12 @@ This repository includes a ready-to-use `vercel.json` and `api/index.js`:
    ```
    and bundles `server/node_modules/sql.js/dist/sql-wasm.wasm` with `api/index.js`.
 3. Add Environment Variables in **Project Settings → Environment Variables**:
-   - `JWT_SECRET` (strong random secret)
+   - `JWT_SECRET` (strong random secret; login is off without it)
+   - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_VERIFY_SERVICE_SID` to text codes to real farmers, and/or `DEMO_MOBILES=9876543210` for the public demo account
    - `NODE_ENV=production`
    - `USE_SQLITE=true` *(or set `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` for a cloud MySQL database like TiDB Cloud / Aiven)*
    - Optional: `GROQ_API_KEY`, `GEMINI_API_KEY`, `TWILIO_*`, `VITE_VAPI_PUBLIC_KEY`
-4. Deploy! Note that on Vercel serverless, `/tmp/agriqueue.db` resets on cold starts (demo data auto-seeds automatically). For permanent cross-restart storage, configure an external MySQL database.
+4. Deploy! Note that on Vercel serverless, `/tmp/agriqueue.db` resets on cold starts, and farmers, bookings and WhatsApp choices are lost with it. For permanent cross-restart storage, configure an external MySQL database (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL=true`, and `USE_SQLITE=false`). Real farmers need this.
 
 ### Option 2: Render Backend + Vercel Frontend
 
@@ -184,14 +196,57 @@ This repository includes a `render.yaml` Blueprint for deploying `server/` as a 
 
 ---
 
+## Connect the real services
+
+`https://<your site>/api/health` shows which services are ready. It never shows the keys.
+
+### Login codes by SMS
+1. In the [Twilio console](https://console.twilio.com), create a Verify service with the SMS channel.
+2. Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` and `JWT_SECRET`.
+
+### AI Doctor
+1. Create a key at [Groq](https://console.groq.com/keys) or [Google AI Studio](https://aistudio.google.com/apikey), or both.
+2. Set `GROQ_API_KEY` and/or `GEMINI_API_KEY`.
+3. Check with a real leaf photo: `cd server && node test_models.js photo.jpg`
+
+### Mandi prices
+
+Prices come from the government's daily Agmarknet feed on data.gov.in. Sign in at <https://www.data.gov.in>, open **My Account**, copy the API key and set `DATA_GOV_API_KEY`. The server reads the feed at most once an hour and keeps the last good prices with their date when the feed is down. The support prices (MSP) are in `server/data/msp.js`; add the new season there when it is announced.
+
+### Location and nearby mandis
+
+No key needed. Phones share their position only with an https page (or `localhost`). Distances are worked out on the phone, and the server never gets the farmer's position. Mandi positions are the position of their town; set `location_lat` and `location_lng` in `procurement_centers` when you know the exact yard.
+
+### WhatsApp
+1. A free Twilio trial cannot send AgriQueue's messages: it refuses every text but its own samples (error 21654, "ContentSid Required"). Upgrade the account first. To try it then, use Twilio's WhatsApp sandbox. Each phone must first send the sandbox its join message. Set `TWILIO_WHATSAPP_NUMBER` to the sandbox number.
+2. In the sandbox or sender settings, set the address for incoming messages to `https://<your site>/api/whatsapp/incoming` (POST).
+3. Register the number of each mandi that agreed to take part. Leave the others empty:
+   ```bash
+   curl -X PUT https://<your site>/api/centers/1/whatsapp -H "x-staff-key: $STAFF_SCAN_KEY" -H "Content-Type: application/json" -d '{"number":"+91XXXXXXXXXX"}'
+   ```
+4. For live use, register your own WhatsApp sender in Twilio and have these templates approved. Put each id in its variable:
+
+| Variable | Values, in this order |
+|---|---|
+| `TWILIO_WA_BOOKING_CONFIRMED`, `TWILIO_WA_BOOKING_CANCELLED` | 1 name, 2 mandi, 3 date, 4 time, 5 token |
+| `TWILIO_WA_TURN_SOON` | 1 name, 2 mandi, 3 farmers ahead, 4 token |
+| `TWILIO_WA_YOUR_TURN`, `TWILIO_WA_COMPLETED` | 1 name, 2 mandi, 3 token |
+| `TWILIO_WA_MANDI_NEW_BOOKING` | 1 token, 2 date, 3 time, 4 crop, 5 quintals |
+| `TWILIO_WA_MANDI_CANCELLED` | 1 token, 2 date, 3 time |
+
+Farmers get messages only after switching them on in the app. They can reply `STOP`, `START`, or anything else to get their next visit.
+Mandi staff can reply `QUEUE`, `CALL <token>` and `DONE <token>`. This moves the live queue.
+
+---
+
 ## 9. Troubleshooting
 
 | Issue | Solution |
 |---|---|
 | `MySQL unavailable (ECONNREFUSED)` | Expected if MySQL is not installed locally — the server automatically falls back to SQLite. Set `USE_SQLITE=true` in `server/.env` to skip the connection attempt. |
 | `EADDRINUSE: address already in use :::5000` | Stop the existing Node process on port 5000 or change `PORT` in `server/.env`. |
-| AI Doctor / AI Agent returns unavailable | Add a valid `GROQ_API_KEY` or `GEMINI_API_KEY` to `server/.env` (or Vercel Env Vars) and restart/redeploy. |
-| SMS OTP not arriving | Expected in demo mode without Twilio keys. Use the displayed `demo_otp` code to sign in. |
+| AI Doctor / AI Agent returns unavailable | Run `node test_models.js photo.jpg` in `server/` to see which model answers. If a model was retired, name a current one in `GROQ_VISION_MODELS` or `GEMINI_VISION_MODELS`. Without a key: add a valid `GROQ_API_KEY` or `GEMINI_API_KEY` to `server/.env` (or Vercel Env Vars) and restart/redeploy. |
+| SMS OTP not arriving | Open `/api/health`: `sms` must be `true`. Then look in the Verify logs of the Twilio console. A Twilio trial account only texts numbers you verified there. Locally, set `DEMO_LOGIN=true` to see the code on screen. |
 | YouTube Telugu Reels need a click for sound | Browsers block unmuted autoplay before user interaction. Tap/click inside the active reel player once to enable audio. |
 | Vercel build fails with `Cannot find package '@vitejs/plugin-react'` | Ensure `client` install uses `--include=dev` (already configured in `vercel.json`). |
 | No data after fresh cloud deploy | Confirm `USE_SQLITE=true` (triggers auto-seed) or run `npm run seed` against your cloud MySQL database. |

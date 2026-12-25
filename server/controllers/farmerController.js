@@ -2,6 +2,10 @@ const { prepareGet, prepareRun } = require('../db');
 
 const farmerController = {
   async getProfile(req, res) {
+    if (req.farmer.id !== Number(req.params.id)) {
+      return res.status(403).json({ error: "Cannot view another farmer's profile." });
+    }
+
     const farmer = await prepareGet(
       'SELECT id, name, mobile, farmer_id, village, district, state, land_size, crop_types, preferred_language, notification_prefs, created_at FROM farmers WHERE id = ?',
       [req.params.id]

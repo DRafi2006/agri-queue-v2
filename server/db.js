@@ -1,4 +1,6 @@
 const fs = require('fs');
+const { fixPositions } = require('./utils/mandiPositions');
+const { isProduction } = require('./utils/security');
 const path = require('path');
 const mysql = require('mysql2/promise');
 const initSqlJs = require('sql.js');
@@ -247,6 +249,35 @@ async function initSqlite() {
     )
   `);
 
+  sqliteDb.run(`
+    CREATE TABLE IF NOT EXISTS login_codes (
+      mobile TEXT PRIMARY KEY,
+      code_hash TEXT,
+      attempts INTEGER DEFAULT 0,
+      sent_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    )
+  `);
+  sqliteDb.run(`
+    CREATE TABLE IF NOT EXISTS message_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      booking_id INTEGER NOT NULL,
+      audience TEXT NOT NULL,
+      event TEXT NOT NULL,
+      status TEXT NOT NULL,
+      provider_sid TEXT,
+      error_code TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (booking_id, audience, event)
+    )
+  `);
+  sqliteDb.run('CREATE TABLE IF NOT EXISTS price_days (day TEXT PRIMARY KEY, data TEXT NOT NULL, saved_at TEXT NOT NULL)');
+  // Databases made before WhatsApp alerts do not have this column yet.
+  if (!sqliteAll('PRAGMA table_info(procurement_centers)').some((c) => c.name === 'whatsapp_number')) {
+    sqliteDb.run('ALTER TABLE procurement_centers ADD COLUMN whatsapp_number TEXT');
+  }
+
   const countRes = sqliteDb.exec('SELECT COUNT(*) as count FROM seeds');
   const seedCount = countRes[0]?.values[0]?.[0] || 0;
   if (seedCount < 15) {
@@ -260,9 +291,7 @@ async function initSqlite() {
     stmt.free();
   }
 
-  const farmerCountRes = sqliteDb.exec('SELECT COUNT(*) as count FROM farmers');
-  const farmerCount = farmerCountRes[0]?.values[0]?.[0] || 0;
-  if (farmerCount === 0) {
+  if (sqliteAll('SELECT COUNT(*) as count FROM procurement_centers')[0].count === 0) {
     const { seed } = require('./seed');
     await seed({
       reset: false,
@@ -276,6 +305,7 @@ async function initSqlite() {
     });
   }
 
+  await fixPositions(async (sql) => sqliteAll(sql), async (sql, params) => sqliteDb.run(sql, params));
   saveSqlite();
   console.log(`Using SQLite database: ${SQLITE_PATH}`);
   return sqliteDb;
@@ -301,23 +331,30 @@ async function initMysql() {
     host: process.env.DB_HOST || 'localhost',
     user: process.env.DB_USER || 'root',
     password: process.env.DB_PASSWORD || 'password',
-    connectTimeout: 2000,
+    port: Number(process.env.DB_PORT) || 3306,
+    connectTimeout: process.env.DB_HOST && process.env.DB_HOST !== 'localhost' ? 10000 : 2000,
+    dateStrings: true, // a visit on the 25th stays the 25th, whatever time zone the server is in
+    ...(process.env.DB_SSL === 'true' && { ssl: { minVersion: 'TLSv1.2', rejectUnauthorized: true } }),
   };
+  const database = process.env.DB_NAME || 'agriqueue';
 
   // First connect without database to create it if it doesn't exist
   const initialConnection = await mysql.createConnection(dbConfig);
 
-  await initialConnection.query('CREATE DATABASE IF NOT EXISTS agriqueue');
+  // Hosted databases often come ready-made, with a login that may not create another.
+  try { await initialConnection.query(`CREATE DATABASE IF NOT EXISTS ${mysql.escapeId(database)}`); }
+  catch (err) { console.warn(`Could not create database ${database}: ${err.code || err.message}`); }
   await initialConnection.end();
 
   // Now create the pool connected to the database
   pool = mysql.createPool({
     ...dbConfig,
-    database: process.env.DB_NAME || 'agriqueue',
+    database,
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0
   });
+  pool.on('connection', (conn) => conn.query("SET time_zone = '+00:00'")); // timestamps in UTC, as in SQLite
 
   // Create tables
   await pool.query(`
@@ -526,6 +563,33 @@ async function initMysql() {
     )
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS login_codes (
+      mobile VARCHAR(20) PRIMARY KEY,
+      code_hash CHAR(64),
+      attempts INT DEFAULT 0,
+      sent_at BIGINT NOT NULL,
+      expires_at BIGINT NOT NULL
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS message_log (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      booking_id INT NOT NULL,
+      audience VARCHAR(20) NOT NULL,
+      event VARCHAR(40) NOT NULL,
+      status VARCHAR(20) NOT NULL,
+      provider_sid VARCHAR(64),
+      error_code VARCHAR(20),
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY one_per_event (booking_id, audience, event)
+    )
+  `);
+  await pool.query('CREATE TABLE IF NOT EXISTS price_days (day VARCHAR(10) PRIMARY KEY, data MEDIUMTEXT NOT NULL, saved_at VARCHAR(30) NOT NULL)');
+  try { await pool.query('ALTER TABLE procurement_centers ADD COLUMN whatsapp_number VARCHAR(20)'); } catch(e) {}
+
   // Try to alter table to add columns in case it exists
   try { await pool.query('ALTER TABLE seeds ADD COLUMN description TEXT'); } catch(e) {}
   try { await pool.query('ALTER TABLE seeds ADD COLUMN badge VARCHAR(100)'); } catch(e) {}
@@ -546,6 +610,11 @@ async function initMysql() {
     }
   }
 
+  // A new hosted database starts with the mandis, prices and schemes, as SQLite does.
+  const [centerRows] = await pool.query('SELECT COUNT(*) as count FROM procurement_centers');
+  if (centerRows[0].count === 0) await require('./seed').seed({ reset: false, skipConnect: true, runFn: prepareRun });
+  await fixPositions(async (sql) => (await pool.query(sql))[0], (sql, params) => pool.query(sql, params));
+
   return pool;
 }
 
@@ -556,6 +625,11 @@ async function initDb() {
   try {
     return await initMysql();
   } catch (err) {
+    // A live site must not take bookings into a temporary file that is wiped later.
+    if (isProduction && process.env.DB_HOST) {
+      pool = null;
+      throw new Error(`MySQL unavailable: ${err.code || err.message}`);
+    }
     console.warn(`MySQL unavailable (${err.code || err.message}). Falling back to SQLite.`);
     pool = null;
     return await initSqlite();
@@ -606,4 +680,46 @@ async function prepareRun(sql, params = []) {
   return { lastInsertRowid: result.insertId, changes: result.affectedRows };
 }
 
-module.exports = { getDb, prepareGet, prepareAll, prepareRun, initDb };
+const waiting = new Map();
+
+/**
+ * Runs `work` for one mandi at a time, so two farmers who book in the same moment cannot take the same place.
+ * On MySQL the mandi's row is locked, which also holds between several servers.
+ */
+async function oneAtATime(centerId, work) {
+  if (!pool && !sqliteDb) await getDb();
+  if (sqliteDb) {
+    const key = String(centerId);
+    const turn = (waiting.get(key) || Promise.resolve()).then(() => work({ get: prepareGet, run: prepareRun }));
+    const done = turn.catch(() => {});
+    waiting.set(key, done);
+    done.then(() => { if (waiting.get(key) === done) waiting.delete(key); });
+    return turn;
+  }
+  const conn = await pool.getConnection();
+  try {
+    // Read committed: after waiting for the lock we must see what the farmer before us booked.
+    await conn.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    await conn.query('START TRANSACTION');
+    await conn.execute('SELECT id FROM procurement_centers WHERE id = ? FOR UPDATE', [centerId]);
+    const result = await work({
+      get: async (sql, params = []) => (await conn.execute(sql, params))[0][0] || null,
+      run: async (sql, params = []) => {
+        const [r] = await conn.execute(sql, params);
+        return { lastInsertRowid: r.insertId, changes: r.affectedRows };
+      }
+    });
+    await conn.query('COMMIT');
+    return result;
+  } catch (err) {
+    await conn.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+/** Which database is in use. "temporary" is wiped whenever the hosting service restarts the app. */
+const dbKind = () => (pool ? 'mysql' : process.env.VERCEL || process.env.RENDER ? 'temporary' : 'sqlite');
+
+module.exports = { dbKind, getDb, prepareGet, prepareAll, prepareRun, oneAtATime, initDb };

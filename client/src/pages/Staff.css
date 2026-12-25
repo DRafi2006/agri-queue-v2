@@ -1,0 +1,13 @@
+.staff-page { max-width: 760px; display: grid; gap: 20px; } .staff-page .page-head { margin-bottom: 0; } .staff-page .page-head h1 { font-size: clamp(1.7rem, 4vw, 2.3rem); }
+.staff-login { max-width: 480px; } .staff-login .note { margin-bottom: 20px; } .staff-login .small { margin-top: 8px; }
+.staff-next { display: grid; gap: 18px; padding: 28px; border-radius: var(--radius-xl); background: var(--forest-800); color: #fff; box-shadow: var(--shadow-lg); }
+.staff-next h2 { color: inherit; font-size: 1.15rem; font-weight: 600; } .staff-next .visit-who strong { font-size: 2rem; line-height: 1.2; } .staff-next .visit-who small { font-size: 1.1rem; color: inherit; }
+.visit-who { flex: 1; min-width: 0; display: grid; gap: 2px; line-height: 1.35; overflow-wrap: anywhere; } .visit-who small { color: var(--color-text-secondary); font-size: .95rem; }
+.staff-type > div { display: flex; gap: 12px; } .staff-type .form-input { flex: 1; min-width: 0; text-transform: uppercase; } .staff-type .form-input::placeholder { text-transform: none; }
+.staff-head { display: flex; align-items: center; gap: 12px; padding: 20px 24px; font-size: 1.3rem; } .staff-head > span { padding: 0 12px; border-radius: var(--radius-full); background: var(--cream-deep); } .staff-head small { margin-left: auto; font-size: 1rem; font-weight: 600; color: var(--color-text-secondary); }
+.staff-none { padding: 0 24px 22px; }
+.visit-list li { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-top: 1px solid var(--color-border-light); } .visit-list li > b { min-width: 30px; font-size: 1.3rem; } .visit-list li > svg, .visit-list .btn { flex: none; } .visit-list .now { background: var(--marigold-soft); }
+.ask-visit { padding: 18px 20px; border-radius: var(--radius-md); background: var(--cream-deep); } .ask-visit strong { font-size: 1.5rem; }
+.scan-view { position: relative; aspect-ratio: 1; max-height: 52vh; margin-inline: auto; width: 100%; overflow: hidden; border-radius: var(--radius-lg); background: var(--forest-900); } .scan-view video { width: 100%; height: 100%; object-fit: cover; } .scan-view i { position: absolute; inset: 16%; border: 4px solid var(--marigold); border-radius: 20px; }
+.photo-btn { position: relative; cursor: pointer; } .photo-btn:focus-within { outline: 3px solid var(--marigold); outline-offset: 3px; }
+@media (max-width: 599px) { .staff-next { padding: 22px 20px; } .staff-next .btn { width: 100%; } .staff-type > div { flex-direction: column; } .visit-list li { padding: 14px 16px; gap: 12px; } .staff-head { padding: 18px 16px; } .staff-none { padding: 0 16px 20px; } }
